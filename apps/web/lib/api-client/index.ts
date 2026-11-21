@@ -431,6 +431,7 @@ export const outreachApi = {
 export const analyticsApi = {
   getFunnel: () => request<AnalyticsFunnel>('GET', '/analytics/funnel'),
   getDashboardStats: () => request<DashboardStats>('GET', '/analytics/dashboard'),
+  getRoi: () => request<any>('GET', '/analytics/roi'),
 };
 
 // ─── Automation ───────────────────────────────────────────────────────────────

@@ -213,3 +213,11 @@
   - [x] Media query breakpoints for tablet (=960px), mobile (=640px), and compact phones (=380px) in [`apps/web/app/globals.css`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/globals.css)
   - [x] Single-column form grid adaptation, compact step indicators, and vertical action button stacking on mobile
   - [x] Responsive table wrappers and header typography scaling across all viewport widths
+
+- [x] **Phase 23: Application Success Rate Analytics & Job Sources ROI Engine**
+  - [x] REST API endpoint `GET /api/v1/analytics/roi` in [`app/api/analytics.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/api/analytics.py)
+  - [x] Sourcing Yield ROI computation (Discovered jobs, Qualified Matches, Yield % per job board)
+  - [x] Application Outcome Metrics: Response Rate %, Interview Conversion %, Offer Conversion %, and Active Pipeline counts
+  - [x] Automated board performance categorization (`High Yield`, `Solid Performer`, `Untapped`) and AI sourcing recommendations
+  - [x] Analytics UI upgrade ([`apps/web/app/analytics/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/analytics/page.tsx)) with Success Rate KPI cards, Job Board Yield ROI comparison table, visual progress bars, and Sourcing Optimization recommendations
+  - [x] Unit test suite ([`tests/test_analytics.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_analytics.py)) covering ROI schemas, zero-division protection, and rating classification

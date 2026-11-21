@@ -320,6 +320,42 @@ export interface AnalyticsFunnelResponse {
   top_demanded_skills: SkillFrequency[];
 }
 
+export interface JobSourceROI {
+  source_id: string;
+  source_name: string;
+  adapter_type: string;
+  is_enabled: boolean;
+  jobs_discovered: number;
+  matches_found: number;
+  applications_created: number;
+  applications_submitted: number;
+  interviews_scheduled: number;
+  offers_received: number;
+  yield_rate_pct: number;
+  interview_rate_pct: number;
+  performance_rating: string;
+}
+
+export interface ApplicationSuccessMetrics {
+  total_submitted: number;
+  active_in_pipeline: number;
+  total_responses: number;
+  interviews_scheduled: number;
+  offers_received: number;
+  rejections: number;
+  response_rate_pct: number;
+  interview_rate_pct: number;
+  offer_rate_pct: number;
+}
+
+export interface AnalyticsROIResponse {
+  sources: JobSourceROI[];
+  success_metrics: ApplicationSuccessMetrics;
+  best_source_by_yield: string | null;
+  best_source_by_conversion: string | null;
+  recommended_focus: string;
+}
+
 export interface ResumeTailorResponse {
   ats_score: number;
   matched_keywords: string[];
@@ -685,8 +721,9 @@ export const api = {
       method: "DELETE",
     }),
 
-  // Analytics Funnel
+  // Analytics Funnel & Source ROI
   getFunnelAnalytics: () => request<AnalyticsFunnelResponse>("/analytics/funnel"),
+  getSourcesROI: () => request<AnalyticsROIResponse>("/analytics/roi"),
 
   // Resume Tailor & Interview Prep
   tailorResume: (data: {
