@@ -183,3 +183,13 @@
   - [x] `openapi-typescript ^7.4.0` added as devDependency
   - [x] `apps/api/tests/test_openapi_schema.py` — validates schema completeness: OpenAPI version, expected path prefixes, component types
   - [x] `lib/api.legacy.ts` stub kept for smooth migration; existing pages continue to import from `lib/api.ts`
+
+- [x] **Phase 20: Multi-User JWT Authentication**
+  - [x] Alembic migration [`0008_auth_schema.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/migrations/versions/0008_auth_schema.py) — adds `password_hash`, `is_email_verified`, `last_login_at`, `refresh_token_hash` to users
+  - [x] `AuthService` in [`app/services/auth_service.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/auth_service.py) — bcrypt/passlib password hashing, JWT access tokens (HS256), refresh token rotation (SHA-256 hash stored in DB)
+  - [x] Auth schemas ([`app/schemas/auth.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/schemas/auth.py)): `RegisterRequest`, `LoginRequest`, `TokenResponse`, `UserPublic`, `ChangePasswordRequest`
+  - [x] REST endpoints ([`app/api/auth.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/api/auth.py)): `POST /register`, `POST /login`, `POST /refresh`, `POST /logout`, `GET /me`, `POST /change-password`
+  - [x] `get_current_user` upgraded in [`app/dependencies.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/dependencies.py) — validates Bearer JWT in production (`AUTH_MODE=prod`), falls back to dev user in `AUTH_MODE=dev`
+  - [x] Login/Register UI ([`apps/web/app/login/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/login/page.tsx)) with dark glass design, tab switcher, dev mode notice
+  - [x] API version bumped to `1.0.0`
+  - [x] Unit test suite ([`tests/test_auth.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_auth.py)) covering password hash, JWT roundtrip, expiry rejection, refresh token hash, schema validation

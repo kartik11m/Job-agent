@@ -60,6 +60,11 @@ class User(Base):
     email: Mapped[str] = mapped_column(CITEXT, unique=True, nullable=False)
     name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     auth_provider: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Auth columns (added in migration 0008)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refresh_token_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
