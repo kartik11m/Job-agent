@@ -1,0 +1,172 @@
+import time
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import User, UserSettings
+from app.dependencies import get_current_user, get_db
+from app.schemas.settings import (
+    AITestRequest,
+    AITestResponse,
+    UserSettingsResponse,
+    UserSettingsUpdate,
+)
+from app.services.ai_provider import get_ai_provider
+
+router = APIRouter(prefix="/settings", tags=["Settings"])
+
+
+def _mask_api_key(key: str | None) -> str | None:
+    if not key:
+        return None
+    if len(key) <= 8:
+        return "********"
+    return f"{key[:4]}...{key[-4:]}"
+
+
+async def _get_or_create_settings(user: User, db: AsyncSession) -> UserSettings:
+    stmt = select(UserSettings).where(UserSettings.user_id == user.id)
+    settings = (await db.execute(stmt)).scalar_one_or_none()
+    if not settings:
+        settings = UserSettings(
+            id=uuid4(),
+            user_id=user.id,
+            ai_provider="mock",
+            ollama_base_url="http://localhost:11434",
+            ollama_model="llama3.2",
+            gemini_model="gemini-1.5-flash",
+            auto_apply=False,
+            max_daily_applications=10,
+            minimum_match_score=75,
+            notify_email=False,
+            notify_in_app=True,
+        )
+        db.add(settings)
+        await db.commit()
+        await db.refresh(settings)
+    return settings
+
+
+def _format_settings_response(settings: UserSettings) -> UserSettingsResponse:
+    has_key = bool(settings.gemini_api_key)
+    masked_key = _mask_api_key(settings.gemini_api_key)
+
+    return UserSettingsResponse(
+        id=settings.id,
+        user_id=settings.user_id,
+        ai_provider=settings.ai_provider,
+        ollama_base_url=settings.ollama_base_url,
+        ollama_model=settings.ollama_model,
+        gemini_api_key_masked=masked_key,
+        has_gemini_key=has_key,
+        gemini_model=settings.gemini_model,
+        auto_apply=settings.auto_apply,
+        max_daily_applications=settings.max_daily_applications,
+        minimum_match_score=settings.minimum_match_score,
+        notify_email=settings.notify_email,
+        notify_in_app=settings.notify_in_app,
+        webhook_url=settings.webhook_url,
+        updated_at=settings.updated_at,
+    )
+
+
+@router.get("", response_model=UserSettingsResponse)
+async def get_settings(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieve the current user's system preferences, AI provider, and automation safeguards."""
+    settings = await _get_or_create_settings(user, db)
+    return _format_settings_response(settings)
+
+
+@router.put("", response_model=UserSettingsResponse)
+async def update_settings(
+    payload: UserSettingsUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update system preferences, active AI engine, safety thresholds, and notification webhooks."""
+    settings = await _get_or_create_settings(user, db)
+
+    if payload.ai_provider is not None:
+        settings.ai_provider = payload.ai_provider
+    if payload.ollama_base_url is not None:
+        settings.ollama_base_url = payload.ollama_base_url
+    if payload.ollama_model is not None:
+        settings.ollama_model = payload.ollama_model
+    if payload.gemini_api_key is not None:
+        # If user passes empty string or "CLEAR", unset it; otherwise update
+        val = payload.gemini_api_key.strip()
+        settings.gemini_api_key = val if val and val != "CLEAR" else None
+    if payload.gemini_model is not None:
+        settings.gemini_model = payload.gemini_model
+    if payload.auto_apply is not None:
+        settings.auto_apply = payload.auto_apply
+    if payload.max_daily_applications is not None:
+        settings.max_daily_applications = payload.max_daily_applications
+    if payload.minimum_match_score is not None:
+        settings.minimum_match_score = payload.minimum_match_score
+    if payload.notify_email is not None:
+        settings.notify_email = payload.notify_email
+    if payload.notify_in_app is not None:
+        settings.notify_in_app = payload.notify_in_app
+    if payload.webhook_url is not None:
+        settings.webhook_url = payload.webhook_url.strip() or None
+
+    await db.commit()
+    await db.refresh(settings)
+    return _format_settings_response(settings)
+
+
+@router.post("/test-ai", response_model=AITestResponse)
+async def test_ai_connection(
+    payload: AITestRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Test connectivity and round-trip latency to the specified AI model provider.
+    Verifies API keys, local Ollama socket connectivity, or Mock provider offline operation.
+    """
+    settings = await _get_or_create_settings(user, db)
+
+    provider_type = payload.provider or settings.ai_provider
+    api_key = payload.api_key or settings.gemini_api_key
+    base_url = payload.base_url or settings.ollama_base_url
+    model = payload.model or (settings.gemini_model if provider_type == "gemini" else settings.ollama_model)
+
+    start_time = time.perf_counter()
+    try:
+        provider = get_ai_provider(
+            provider_type=provider_type,
+            api_key=api_key,
+            base_url=base_url,
+            model=model,
+        )
+
+        # Execute test embedding / generation ping
+        embedding = await provider.generate_embedding("Ping connectivity test")
+        latency_ms = int((time.perf_counter() - start_time) * 1000)
+
+        if not embedding or len(embedding) == 0:
+            raise RuntimeError("Model returned empty embedding vector.")
+
+        return AITestResponse(
+            success=True,
+            provider=provider_type,
+            model=provider.model_name,
+            latency_ms=latency_ms,
+            message=f"Successfully connected to {provider.model_name} (latency: {latency_ms}ms, vector_dim: {len(embedding)})",
+        )
+    except Exception as e:
+        latency_ms = int((time.perf_counter() - start_time) * 1000)
+        return AITestResponse(
+            success=False,
+            provider=provider_type,
+            model=model or "unknown",
+            latency_ms=latency_ms,
+            message=f"Connection failed: {str(e)}",
+        )

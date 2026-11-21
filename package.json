@@ -1,0 +1,9 @@
+{
+  "name": "job-agent",
+  "private": true,
+  "packageManager": "pnpm@10.11.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @job-agent/web dev",
+    "build:web": "pnpm --filter @job-agent/web build"
+  }
+}

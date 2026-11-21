@@ -1,0 +1,149 @@
+# Job Agent — Project Roadmap & Implementation Tracker
+
+## 📌 Guiding Principles
+- **Modular Monolith**: Clean separation between web, api, and workers without microservice sprawl.
+- **100% Free / Self-Hosted Stack**: PostgreSQL + pgvector, Redis, MinIO, Ollama / free-tier Gemini API, Better Auth.
+- **Human-in-the-Loop & Safe Automation**: Compliance with platform terms; no unauthorized stealth scraping.
+
+---
+
+## 🗺️ Phases Overview
+
+- [x] **Phase 0: Foundation & Scaffold**
+  - [x] Monorepo structure (`apps/web`, `apps/api`)
+  - [x] Docker Compose configuration (Postgres + pgvector, Redis, MinIO, API, Web, Migration)
+  - [x] FastAPI async database setup with SQLAlchemy & asyncpg
+  - [x] Initial Alembic migration `0001_database_foundation` (enables `vector` and `citext`, creates `users` table)
+  - [x] Readiness & Liveness healthcheck endpoints
+  - [x] Next.js 15 dashboard showing live service statuses
+
+- [x] **Phase 1: Identity, Auth & Candidate Profile**
+  - [x] Extended database models (`candidate_profiles`, `educations`, `experiences`, `skills`, `job_preferences`, `resumes`, `audit_logs`) in [`app/db.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/db.py)
+  - [x] Second Alembic migration [`0002_candidate_profile_schema.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/migrations/versions/0002_candidate_profile_schema.py)
+  - [x] Pydantic v2 schemas for profile, experience, skills, preferences, and completeness
+  - [x] Profile completeness calculation service with category weightings & missing items detector
+  - [x] REST API endpoints (`/api/v1/profile/*`) with CRUD operations
+  - [x] Frontend API Client with TypeScript definitions in [`lib/api.ts`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/lib/api.ts)
+  - [x] Multi-step onboarding wizard UI ([`app/onboarding/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/onboarding/page.tsx)) with 6 incremental steps
+  - [x] Live Profile Completeness progress bar with missing-items checklist ([`components/CompletenessBar.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/CompletenessBar.tsx))
+  - [x] S3-compatible storage service for MinIO ([`app/services/storage.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/storage.py)) with local fallback
+  - [x] Document text extractor for PDF & DOCX ([`app/services/resume_parser.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/resume_parser.py))
+  - [x] Resume upload, download, and delete REST API endpoints ([`app/api/resumes.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/api/resumes.py))
+  - [x] Resume Manager frontend dashboard ([`app/resumes/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/resumes/page.tsx))
+
+- [x] **Phase 2: Job Discovery & Ingestion Engine**
+  - [x] Extensible `JobSource` provider protocol ([`app/services/job_sources/base.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/job_sources/base.py))
+  - [x] Greenhouse Public ATS Adapter ([`app/services/job_sources/greenhouse.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/job_sources/greenhouse.py))
+  - [x] Arbeitnow Open Feed Adapter ([`app/services/job_sources/arbeitnow.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/job_sources/arbeitnow.py))
+  - [x] Third Alembic migration [`0003_job_discovery_schema.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/migrations/versions/0003_job_discovery_schema.py) (`job_sources`, `job_listings`, `vector(1536)` embedding column)
+  - [x] Deterministic SHA-256 deduplication and ingestion pipeline ([`app/services/ingestion.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/ingestion.py))
+  - [x] REST API endpoints (`/api/v1/jobs`, `/api/v1/jobs/ingest`, `/api/v1/jobs/sources`)
+  - [x] Job Explorer & Search frontend UI ([`app/jobs/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/jobs/page.tsx)) with live ingestion trigger and filters
+
+- [x] **Phase 3: AI Intelligence & Matching Engine**
+  - [x] Provider-agnostic AI hierarchy (`AIProvider` protocol in [`app/services/ai_provider.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/ai_provider.py)):
+    - `MockAIProvider` (deterministic, zero deps, works 100% offline)
+    - `OllamaProvider` (free local LLMs via Ollama: llama3.2 + nomic-embed-text)
+    - `GeminiProvider` (Google Gemini API free tier: gemini-1.5-flash + text-embedding-004)
+  - [x] Hybrid multi-dimensional matching engine ([`app/services/matching.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/matching.py)):
+    - Weighted breakdown: Skills (40%), Experience (25%), Education (15%), Location (10%), Preferences (10%)
+    - Semantic embedding similarity fallback
+    - Eligibility status derivation (`eligible` | `review` | `ineligible`)
+    - Missing skills detection & AI match explanation generator
+  - [x] Application question answering using verified-only profile data (zero hallucination guarantee)
+  - [x] AI Matches REST endpoints (`/api/v1/matches/run-all`, `/api/v1/matches/job/{id}`, `/api/v1/matches/answer`)
+  - [x] AI Matches Frontend Dashboard ([`apps/web/app/matches/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/matches/page.tsx)) with circular score gauges, breakdown bars, skill tags, filter controls, and interactive question answering modal
+
+- [x] **Phase 4: Application Preparation & State Machine**
+  - [x] Fourth Alembic migration [`0004_applications_schema.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/migrations/versions/0004_applications_schema.py) (`applications`, `application_answers`, `action_required_items`)
+  - [x] Database models with lifecycle tracking: `prepared` -> `pending_approval` -> `submitting` -> `submitted` / `failed` / `manual_required`
+  - [x] SHA-256 hashed application questions for deduplication and answer reuse
+  - [x] Action Required items with JSON schemas for missing profile fields or manual interventions
+  - [x] REST API endpoints (`/api/v1/applications/*`, `/api/v1/action-required/*`)
+  - [x] Full Applications Tracker UI ([`apps/web/app/applications/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/applications/page.tsx)) with stats cards, status badges, action-required alert deck, and answer review panel
+  - [x] Integrated "Track / Prepare Application" buttons directly into Job Explorer and AI Matches cards
+
+- [x] **Phase 5: Automation Worker (Playwright + TypeScript) & Queues**
+  - [x] Standalone containerized worker service in `apps/automation-worker`
+  - [x] BullMQ + Redis queue consumer (`application-submission` queue)
+  - [x] Isolated Playwright headless browser session manager with anti-bot & CAPTCHA detection
+  - [x] Greenhouse ATS automated form-filling adapter (`submitGreenhouseApplication`)
+  - [x] Lever ATS automated form-filling adapter (`submitLeverApplication`)
+  - [x] Platform compliance enforcement: strictly forbids headless scraping/auto-applying on LinkedIn (marks as `manual_required` with direct link)
+  - [x] Automatic sync back to API (`POST /api/v1/applications/{id}/result`) upon submission success, failure, or human-intervention requirement
+  - [x] Dockerfile & Docker Compose integration (`automation-worker` service)
+
+- [x] **Phase 6: Scheduled Background Automation & Dashboard**
+  - [x] Background scheduler service ([`app/services/scheduler.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/scheduler.py)) for autonomous discovery & matching cycles
+  - [x] Scheduler API endpoints (`/api/v1/automation/status`, `/api/v1/automation/trigger`, `/api/v1/automation/config`)
+  - [x] Live interactive Dashboard stats widget ([`components/DashboardStats.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/DashboardStats.tsx)) with instant cycle trigger and live counts
+
+- [x] **Phase 7: AI Cover Letter Generator, Recruiter Outreach Engine & Analytics Funnel**
+  - [x] Alembic migration [`0005_outreach_and_analytics.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/migrations/versions/0005_outreach_and_analytics.py) (`recruiter_contacts`, `outreach_messages`)
+  - [x] Database models: `RecruiterContact` and `OutreachMessage` linked to `User`
+  - [x] Provider-agnostic outreach methods in `AIProvider` Protocol, `MockAIProvider`, `OllamaProvider`, and `GeminiProvider`:
+    - `generate_cover_letter`: tailored cover letters based strictly on candidate's verified profile
+    - `generate_outreach_email`: cold recruiter emails with subject lines
+    - `generate_linkedin_note`: concise under-280-character connection notes
+  - [x] REST API endpoints (`/api/v1/outreach/*`, `/api/v1/analytics/*`)
+  - [x] Recruiter Outreach Studio & CRM UI ([`apps/web/app/outreach/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/outreach/page.tsx)) with live generator, copy-to-clipboard, and recruiter contact tracker
+  - [x] Conversion Funnel Analytics UI ([`apps/web/app/analytics/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/analytics/page.tsx)) with conversion rates across stages, work mode distributions, and top demanded skills in the market
+
+- [x] **Phase 8: Automated Testing & Reliability Suite**
+  - [x] Unit test suite for Profile Completeness calculation ([`tests/test_profile_completeness.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_profile_completeness.py))
+  - [x] Async tests for AI Provider embedding normalization, requirement extraction, and zero-hallucination answers ([`tests/test_ai_provider.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_ai_provider.py))
+  - [x] Content-hash & SHA-256 deduplication validation ([`tests/test_job_deduplication.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_job_deduplication.py))
+  - [x] Cold email, cover letter, and LinkedIn 280-character limit constraint validation ([`tests/test_outreach.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_outreach.py))
+  - [x] `pytest.ini` with `asyncio_mode = auto` configuration
+
+- [x] **Phase 9: AI Resume Tailor & ATS Optimizer + Interview Prep Studio**
+  - [x] Resume ATS Tailor REST endpoint (`POST /api/v1/resumes/tailor`) with keyword analysis, bullet point rewrites, and tailored resume markdown
+  - [x] Resume Manager interactive Tailor Modal ([`apps/web/app/resumes/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/resumes/page.tsx)) with ATS match meter and keyword chips
+  - [x] Interview Prep REST endpoint (`POST /api/v1/matches/interview-prep`) generating role-specific questions and STAR talking points from verified background
+  - [x] Interactive Interview Prep Studio Modal on AI Matches cards ([`apps/web/app/matches/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/matches/page.tsx))
+
+- [x] **Phase 10: One-Click Demo Database Seeder**
+  - [x] Database seeder script ([`app/seed.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/seed.py)) providing instant realistic data: candidate profile, 11 skills, work history, 4 real-world tech job listings, sample applications, and recruiter contacts (`python -m app.seed`)
+
+- [x] **Phase 11: Production Deployment Manifests, CI/CD Pipeline & CSV Data Export**
+  - [x] Downloadable CSV spreadsheet export endpoint (`GET /api/v1/applications/export`) with job title, company, status, match score, and notes
+  - [x] "📥 Export CSV" button in the Applications Tracker UI ([`apps/web/app/applications/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/applications/page.tsx))
+  - [x] GitHub Actions CI/CD Pipeline ([`.github/workflows/ci.yml`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/.github/workflows/ci.yml)) executing Python pytest suite, Next.js build & TypeScript typecheck, and Worker compilation on every push
+  - [x] Production Docker Compose configuration ([`compose.prod.yaml`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/compose.prod.yaml)) with log rotation, health checks, persistent volumes, and non-root security boundaries
+
+- [x] **Phase 12: In-App Notification Center & Real-Time Alerts**
+  - [x] Alembic migration [`0006_notifications_schema.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/migrations/versions/0006_notifications_schema.py) (`notifications` table with read status, event types, link URLs)
+  - [x] Database model `Notification` with User relationship in [`app/db.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/db.py)
+  - [x] Dispatch service [`app/services/notifications.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/notifications.py) with `dispatch_notification`
+  - [x] REST API endpoints (`GET /api/v1/notifications`, `POST /api/v1/notifications/{id}/read`, `POST /api/v1/notifications/read-all`)
+  - [x] Automated event triggers wired into Application status updates and Scheduler match discoveries
+  - [x] Interactive Notification Bell component ([`apps/web/components/NotificationBell.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/NotificationBell.tsx)) with unread counter badge, popover tray, relative timestamps, and one-click "Mark all read"
+  - [x] Global navigation integration ([`apps/web/components/Navbar.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/Navbar.tsx)) with live periodic polling
+  - [x] Notification schemas and unit tests ([`tests/test_notifications.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_notifications.py))
+
+- [x] **Phase 13: Job Source Configuration & Management Studio**
+  - [x] Full REST CRUD & status toggle endpoints (`GET/POST /api/v1/jobs/sources`, `PUT/DELETE /api/v1/jobs/sources/{id}`, `POST /api/v1/jobs/sources/{id}/toggle`)
+  - [x] Aggregated job count metrics per source using SQLAlchemy outer joins
+  - [x] Dynamic database-driven adapter resolution in `ingestion.py` (`resolve_adapters`)
+  - [x] Support for custom Greenhouse company board slugs and open aggregator sources
+  - [x] TypeScript API client methods (`listJobSources`, `createJobSource`, `updateJobSource`, `toggleJobSource`, `deleteJobSource`)
+  - [x] Interactive Job Sources Management Modal ([`apps/web/components/JobSourcesModal.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/JobSourcesModal.tsx)) with live toggles, token tags, delete actions, and instant sync
+  - [x] Integration into Job Discovery page with "⚙️ Manage Sources" control deck
+  - [x] Unit test suite for Job Source schema validation and hashing ([`tests/test_job_sources.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_job_sources.py))
+
+- [x] **Phase 14: Tailored Resume Export Studio & PDF Print Engine**
+  - [x] REST endpoint `POST /api/v1/resumes/export-markdown` returning attachment responses with sanitized filenames
+  - [x] Pydantic schema `ResumeExportRequest` in [`app/schemas/resume.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/schemas/resume.py)
+  - [x] One-click Markdown file downloader in the Resume Manager Tailor Modal ([`apps/web/app/resumes/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/resumes/page.tsx))
+  - [x] Built-in browser-based printable PDF generator using clean executive typography (no external paid PDF conversion API needed)
+  - [x] Unit test suite for Resume export schemas ([`tests/test_resume_export.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_resume_export.py))
+
+- [x] **Phase 15: Settings & Safeguards Control Center**
+  - [x] Alembic migration [`0007_settings_schema.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/migrations/versions/0007_settings_schema.py) (`user_settings` table for AI preferences, safeguard caps, webhooks)
+  - [x] Database model `UserSettings` with User relationship in [`app/db.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/db.py)
+  - [x] Dynamic AI provider constructor and model resolution in [`app/services/ai_provider.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/ai_provider.py)
+  - [x] REST API endpoints (`GET /api/v1/settings`, `PUT /api/v1/settings`, `POST /api/v1/settings/test-ai`)
+  - [x] Live AI engine connectivity test runner measuring round-trip latency (ms) and vector dimension validation
+  - [x] Comprehensive Settings UI ([`apps/web/app/settings/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/settings/page.tsx)) with radio cards for Mock/Ollama/Gemini, rate limits, match threshold sliders, and webhook integrations
+  - [x] Global navigation integration ([`apps/web/components/Navbar.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/Navbar.tsx))
+  - [x] Unit test suite for Settings schemas and masking utilities ([`tests/test_settings.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_settings.py))
