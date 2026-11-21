@@ -374,6 +374,8 @@ export interface UserSettingsItem {
   max_daily_applications: number;
   minimum_match_score: number;
   notify_email: boolean;
+  notify_email_address?: string | null;
+  email_backend?: "mock" | "smtp" | "resend";
   notify_in_app: boolean;
   webhook_url?: string | null;
   updated_at?: string;
@@ -390,6 +392,14 @@ export interface AITestResponse {
 export interface WebhookTestResponse {
   success: boolean;
   status_code: number;
+  latency_ms: number;
+  message: string;
+}
+
+export interface EmailTestResponse {
+  success: boolean;
+  backend: string;
+  to_email: string;
   latency_ms: number;
   message: string;
 }
@@ -727,6 +737,11 @@ export const api = {
     }),
   testWebhook: (data: { webhook_url?: string }) =>
     request<WebhookTestResponse>("/settings/test-webhook", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  testEmail: (data: { to_email?: string; backend?: string }) =>
+    request<EmailTestResponse>("/settings/test-email", {
       method: "POST",
       body: JSON.stringify(data),
     }),

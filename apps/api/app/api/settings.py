@@ -10,6 +10,8 @@ from app.dependencies import get_current_user, get_db
 from app.schemas.settings import (
     AITestRequest,
     AITestResponse,
+    EmailTestRequest,
+    EmailTestResponse,
     UserSettingsResponse,
     UserSettingsUpdate,
     WebhookTestRequest,
@@ -17,6 +19,7 @@ from app.schemas.settings import (
 )
 from app.services.ai_provider import get_ai_provider
 from app.services.audit import record_audit_event
+from app.services.email_service import deliver_email_payload
 from app.services.webhook import deliver_webhook_payload
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
@@ -45,6 +48,8 @@ async def _get_or_create_settings(user: User, db: AsyncSession) -> UserSettings:
             max_daily_applications=10,
             minimum_match_score=75,
             notify_email=False,
+            notify_email_address=None,
+            email_backend="mock",
             notify_in_app=True,
         )
         db.add(settings)
@@ -70,6 +75,8 @@ def _format_settings_response(settings: UserSettings) -> UserSettingsResponse:
         max_daily_applications=settings.max_daily_applications,
         minimum_match_score=settings.minimum_match_score,
         notify_email=settings.notify_email,
+        notify_email_address=settings.notify_email_address,
+        email_backend=settings.email_backend,
         notify_in_app=settings.notify_in_app,
         webhook_url=settings.webhook_url,
         updated_at=settings.updated_at,
@@ -102,7 +109,6 @@ async def update_settings(
     if payload.ollama_model is not None:
         settings.ollama_model = payload.ollama_model
     if payload.gemini_api_key is not None:
-        # If user passes empty string or "CLEAR", unset it; otherwise update
         val = payload.gemini_api_key.strip()
         settings.gemini_api_key = val if val and val != "CLEAR" else None
     if payload.gemini_model is not None:
@@ -115,6 +121,13 @@ async def update_settings(
         settings.minimum_match_score = payload.minimum_match_score
     if payload.notify_email is not None:
         settings.notify_email = payload.notify_email
+    if payload.notify_email_address is not None:
+        val = payload.notify_email_address.strip()
+        settings.notify_email_address = val if val else None
+    if payload.email_backend is not None:
+        val = payload.email_backend.strip().lower()
+        if val in ("mock", "smtp", "resend"):
+            settings.email_backend = val
     if payload.notify_in_app is not None:
         settings.notify_in_app = payload.notify_in_app
     if payload.webhook_url is not None:
@@ -133,6 +146,8 @@ async def update_settings(
             "auto_apply": settings.auto_apply,
             "max_daily_applications": settings.max_daily_applications,
             "minimum_match_score": settings.minimum_match_score,
+            "notify_email": settings.notify_email,
+            "email_backend": settings.email_backend,
         },
     )
 
@@ -165,7 +180,6 @@ async def test_ai_connection(
             model=model,
         )
 
-        # Execute test embedding / generation ping
         embedding = await provider.generate_embedding("Ping connectivity test")
         latency_ms = int((time.perf_counter() - start_time) * 1000)
 
@@ -223,4 +237,47 @@ async def test_webhook(
         status_code=status_code,
         latency_ms=latency_ms,
         message=f"Dispatched test webhook ({msg}, latency: {latency_ms}ms)",
+    )
+
+
+@router.post("/test-email", response_model=EmailTestResponse)
+async def test_email(
+    payload: EmailTestRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Dispatches a test notification email using the configured or requested backend.
+    Supports mock (offline outbox), SMTP, and Resend API.
+    """
+    settings = await _get_or_create_settings(user, db)
+    to_email = (payload.to_email or settings.notify_email_address or user.email or "").strip()
+    backend = (payload.backend or settings.email_backend or "mock").strip().lower()
+
+    if not to_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No recipient email address specified or configured.",
+        )
+
+    success, latency_ms, msg = await deliver_email_payload(
+        to_email=to_email,
+        subject="⚡ Job Agent: Email Notification Test",
+        title="Email Notifications Connected",
+        message=(
+            "This is a test notification from Job Agent. Your email dispatch pipeline "
+            f"is configured and operating via backend '{backend}'. "
+            "You will receive alerts here when new high-match jobs are discovered."
+        ),
+        notif_type="system",
+        link_url="http://localhost:3000/settings",
+        backend=backend,
+    )
+
+    return EmailTestResponse(
+        success=success,
+        backend=backend,
+        to_email=to_email,
+        latency_ms=latency_ms,
+        message=msg,
     )

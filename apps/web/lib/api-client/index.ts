@@ -278,7 +278,9 @@ export interface UserSettings {
   minimum_match_score: number;
   notify_new_matches: boolean;
   notify_application_updates: boolean;
-  notify_email?: string;
+  notify_email?: boolean;
+  notify_email_address?: string;
+  email_backend?: 'mock' | 'smtp' | 'resend';
   webhook_url?: string;
   webhook_secret?: string;
   updated_at?: string;
@@ -455,6 +457,8 @@ export const settingsApi = {
   update: (data: Partial<UserSettings>) => request<UserSettings>('PUT', '/settings', data),
   testAi: () => request<{ ok: boolean; latency_ms: number; model: string }>('POST', '/settings/test-ai'),
   testWebhook: () => request<{ ok: boolean; status_code: number; latency_ms: number }>('POST', '/settings/test-webhook'),
+  testEmail: (data?: { to_email?: string; backend?: string }) =>
+    request<{ success: boolean; backend: string; to_email: string; latency_ms: number; message: string }>('POST', '/settings/test-email', data),
 };
 
 // ─── Audit ────────────────────────────────────────────────────────────────────

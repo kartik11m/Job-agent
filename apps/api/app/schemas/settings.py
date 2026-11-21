@@ -17,6 +17,8 @@ class UserSettingsResponse(BaseModel):
     max_daily_applications: int = 10
     minimum_match_score: int = 75
     notify_email: bool = False
+    notify_email_address: str | None = None
+    email_backend: str = "mock"
     notify_in_app: bool = True
     webhook_url: str | None = None
     updated_at: datetime | None = None
@@ -34,6 +36,8 @@ class UserSettingsUpdate(BaseModel):
     max_daily_applications: int | None = Field(None, ge=1, le=100)
     minimum_match_score: int | None = Field(None, ge=0, le=100)
     notify_email: bool | None = None
+    notify_email_address: str | None = None
+    email_backend: str | None = None
     notify_in_app: bool | None = None
     webhook_url: str | None = None
 
@@ -60,5 +64,18 @@ class WebhookTestRequest(BaseModel):
 class WebhookTestResponse(BaseModel):
     success: bool
     status_code: int
+    latency_ms: int
+    message: str
+
+
+class EmailTestRequest(BaseModel):
+    to_email: str | None = None
+    backend: str | None = None
+
+
+class EmailTestResponse(BaseModel):
+    success: bool
+    backend: str
+    to_email: str
     latency_ms: int
     message: str

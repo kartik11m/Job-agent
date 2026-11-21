@@ -193,3 +193,15 @@
   - [x] Login/Register UI ([`apps/web/app/login/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/login/page.tsx)) with dark glass design, tab switcher, dev mode notice
   - [x] API version bumped to `1.0.0`
   - [x] Unit test suite ([`tests/test_auth.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_auth.py)) covering password hash, JWT roundtrip, expiry rejection, refresh token hash, schema validation
+
+- [x] **Phase 21: Email Notifications & Alerts Dispatcher**
+  - [x] Alembic migration [`0009_email_notifications.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/migrations/versions/0009_email_notifications.py) — adds `notify_email_address` and `email_backend` to `user_settings`
+  - [x] `EmailService` in [`app/services/email_service.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/email_service.py) with 3 dispatch backends:
+    - **Mock** (Default, 100% Free/Offline): in-memory `MOCK_OUTBOX` with zero external network required
+    - **SMTP**: standard library `smtplib` + STARTTLS / SSL support for custom mail servers
+    - **Resend**: transactional email delivery via Resend HTTP REST API
+  - [x] Responsive dark-themed HTML email template generator (Job Agent branding, contextual type badges, CTA buttons, XSS escaping)
+  - [x] Background asynchronous email dispatch hooked directly into [`app/services/notifications.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/notifications.py)
+  - [x] Email test endpoint (`POST /api/v1/settings/test-email`) with latency diagnostics and backend verification
+  - [x] Settings UI integration ([`apps/web/app/settings/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/settings/page.tsx)) with Email Notification toggle, backend picker (Mock / SMTP / Resend), custom recipient address, and live "?? Test Email Dispatch" button
+  - [x] Unit test suite ([`tests/test_email.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_email.py)) covering template rendering, XSS sanitization, mock outbox recording, and schema validation

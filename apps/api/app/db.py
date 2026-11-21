@@ -594,6 +594,8 @@ class UserSettings(Base):
     max_daily_applications: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
     minimum_match_score: Mapped[int] = mapped_column(Integer, default=75, nullable=False)
     notify_email: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notify_email_address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    email_backend: Mapped[str] = mapped_column(String(50), default="mock", nullable=False)
     notify_in_app: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     webhook_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

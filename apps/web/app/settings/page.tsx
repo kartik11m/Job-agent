@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, AITestResponse, UserSettingsItem, WebhookTestResponse } from "@/lib/api";
+import { api, AITestResponse, EmailTestResponse, UserSettingsItem, WebhookTestResponse } from "@/lib/api";
 
 export default function SettingsPage() {
   const [settings, setSettings] = useState<UserSettingsItem | null>(null);
@@ -11,6 +11,8 @@ export default function SettingsPage() {
   const [aiTestResult, setAiTestResult] = useState<AITestResponse | null>(null);
   const [testingWebhook, setTestingWebhook] = useState<boolean>(false);
   const [webhookTestResult, setWebhookTestResult] = useState<WebhookTestResponse | null>(null);
+  const [testingEmail, setTestingEmail] = useState<boolean>(false);
+  const [emailTestResult, setEmailTestResult] = useState<EmailTestResponse | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Form field states
@@ -23,6 +25,9 @@ export default function SettingsPage() {
   const [maxDailyApplications, setMaxDailyApplications] = useState<number>(10);
   const [minimumMatchScore, setMinimumMatchScore] = useState<number>(75);
   const [notifyInApp, setNotifyInApp] = useState<boolean>(true);
+  const [notifyEmail, setNotifyEmail] = useState<boolean>(false);
+  const [notifyEmailAddress, setNotifyEmailAddress] = useState<string>("");
+  const [emailBackend, setEmailBackend] = useState<"mock" | "smtp" | "resend">("mock");
   const [webhookUrl, setWebhookUrl] = useState<string>("");
 
   const showToast = (msg: string) => {
@@ -43,6 +48,9 @@ export default function SettingsPage() {
       setMaxDailyApplications(res.max_daily_applications || 10);
       setMinimumMatchScore(res.minimum_match_score || 75);
       setNotifyInApp(res.notify_in_app);
+      setNotifyEmail(Boolean(res.notify_email));
+      setNotifyEmailAddress(res.notify_email_address || "");
+      setEmailBackend(res.email_backend || "mock");
       setWebhookUrl(res.webhook_url || "");
     } catch (err: any) {
       console.error("Failed to load settings:", err);
@@ -68,6 +76,9 @@ export default function SettingsPage() {
         max_daily_applications: Number(maxDailyApplications),
         minimum_match_score: Number(minimumMatchScore),
         notify_in_app: notifyInApp,
+        notify_email: notifyEmail,
+        notify_email_address: notifyEmailAddress.trim() || null,
+        email_backend: emailBackend,
         webhook_url: webhookUrl.trim() || null,
       };
 
@@ -129,6 +140,28 @@ export default function SettingsPage() {
       });
     } finally {
       setTestingWebhook(false);
+    }
+  };
+
+  const handleTestEmail = async () => {
+    try {
+      setTestingEmail(true);
+      setEmailTestResult(null);
+      const res = await api.testEmail({
+        to_email: notifyEmailAddress.trim() || undefined,
+        backend: emailBackend,
+      });
+      setEmailTestResult(res);
+    } catch (err: any) {
+      setEmailTestResult({
+        success: false,
+        backend: emailBackend,
+        to_email: notifyEmailAddress.trim() || "developer@jobagent.local",
+        latency_ms: 0,
+        message: err.message,
+      });
+    } finally {
+      setTestingEmail(false);
     }
   };
 
@@ -461,6 +494,124 @@ export default function SettingsPage() {
               >
                 {notifyInApp ? "Enabled" : "Disabled"}
               </button>
+            </div>
+
+            {/* Email Notifications Toggle Card */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                padding: "14px 16px",
+                background: "rgba(13, 19, 34, 0.6)",
+                border: "1px solid var(--card-border)",
+                borderRadius: "8px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <div style={{ fontWeight: 600, color: "var(--foreground)", fontSize: "0.9rem" }}>
+                    📧 Email Notifications & Match Alerts
+                  </div>
+                  <div style={{ color: "var(--muted)", fontSize: "0.78rem" }}>
+                    Deliver rich HTML match notifications and action-required alerts directly to your inbox.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotifyEmail(!notifyEmail)}
+                  style={{
+                    background: notifyEmail ? "rgba(34, 197, 94, 0.15)" : "rgba(255, 255, 255, 0.1)",
+                    border: `1px solid ${notifyEmail ? "rgba(34, 197, 94, 0.4)" : "transparent"}`,
+                    color: notifyEmail ? "var(--success)" : "var(--muted)",
+                    padding: "4px 12px",
+                    borderRadius: "6px",
+                    fontWeight: 600,
+                    fontSize: "0.78rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  {notifyEmail ? "Enabled" : "Disabled"}
+                </button>
+              </div>
+
+              {notifyEmail && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 4, paddingTop: 12, borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                  <div>
+                    <label style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 6, display: "block" }}>
+                      Email Dispatch Backend
+                    </label>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                      {(["mock", "smtp", "resend"] as const).map((b) => (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => setEmailBackend(b)}
+                          style={{
+                            padding: "8px 12px",
+                            borderRadius: "6px",
+                            border: `1px solid ${emailBackend === b ? "var(--primary)" : "var(--card-border)"}`,
+                            background: emailBackend === b ? "rgba(56, 189, 248, 0.12)" : "rgba(0,0,0,0.2)",
+                            color: emailBackend === b ? "var(--primary)" : "var(--muted)",
+                            fontWeight: emailBackend === b ? 700 : 500,
+                            fontSize: "0.8rem",
+                            cursor: "pointer",
+                            textAlign: "center",
+                          }}
+                        >
+                          {b === "mock" && "📦 Mock (Offline/Free)"}
+                          {b === "smtp" && "📮 SMTP Server"}
+                          {b === "resend" && "⚡ Resend API"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                      <label style={{ margin: 0, fontSize: "0.8rem" }}>Recipient Email (Optional override)</label>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={handleTestEmail}
+                        disabled={testingEmail}
+                        style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                      >
+                        {testingEmail ? "Dispatching…" : "✉️ Test Email Dispatch"}
+                      </button>
+                    </div>
+
+                    {emailTestResult && (
+                      <div
+                        style={{
+                          marginBottom: 10,
+                          padding: "10px 14px",
+                          borderRadius: "6px",
+                          border: `1px solid ${emailTestResult.success ? "rgba(34, 197, 94, 0.4)" : "rgba(239, 68, 68, 0.4)"}`,
+                          background: emailTestResult.success ? "rgba(34, 197, 94, 0.1)" : "rgba(239, 68, 68, 0.1)",
+                          color: emailTestResult.success ? "var(--success)" : "var(--danger)",
+                          fontSize: "0.82rem",
+                        }}
+                      >
+                        <div style={{ fontWeight: 600 }}>
+                          {emailTestResult.success ? `✓ Email Sent (${emailTestResult.backend})` : "✕ Delivery Failed"}
+                        </div>
+                        <div>{emailTestResult.message}</div>
+                      </div>
+                    )}
+
+                    <input
+                      type="email"
+                      placeholder="developer@jobagent.local (defaults to account email)"
+                      value={notifyEmailAddress}
+                      onChange={(e) => setNotifyEmailAddress(e.target.value)}
+                    />
+                    <small style={{ color: "var(--muted)", fontSize: "0.72rem", marginTop: 4 }}>
+                      Leave empty to automatically send alerts to your registered account email.
+                    </small>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="form-group">
