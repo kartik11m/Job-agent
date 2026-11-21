@@ -387,6 +387,13 @@ export interface AITestResponse {
   message: string;
 }
 
+export interface WebhookTestResponse {
+  success: boolean;
+  status_code: number;
+  latency_ms: number;
+  message: string;
+}
+
 const API_BASE =
   typeof window !== "undefined"
     ? "/api/backend"
@@ -691,6 +698,11 @@ export const api = {
     api_key?: string;
   }) =>
     request<AITestResponse>("/settings/test-ai", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  testWebhook: (data: { webhook_url?: string }) =>
+    request<WebhookTestResponse>("/settings/test-webhook", {
       method: "POST",
       body: JSON.stringify(data),
     }),

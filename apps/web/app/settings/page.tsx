@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, AITestResponse, UserSettingsItem } from "@/lib/api";
+import { api, AITestResponse, UserSettingsItem, WebhookTestResponse } from "@/lib/api";
 
 export default function SettingsPage() {
   const [settings, setSettings] = useState<UserSettingsItem | null>(null);
@@ -9,6 +9,8 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState<boolean>(false);
   const [testingAI, setTestingAI] = useState<boolean>(false);
   const [aiTestResult, setAiTestResult] = useState<AITestResponse | null>(null);
+  const [testingWebhook, setTestingWebhook] = useState<boolean>(false);
+  const [webhookTestResult, setWebhookTestResult] = useState<WebhookTestResponse | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Form field states
@@ -105,6 +107,28 @@ export default function SettingsPage() {
       });
     } finally {
       setTestingAI(false);
+    }
+  };
+
+  const handleTestWebhook = async () => {
+    if (!webhookUrl.trim()) {
+      alert("Please enter a webhook URL first.");
+      return;
+    }
+    try {
+      setTestingWebhook(true);
+      setWebhookTestResult(null);
+      const res = await api.testWebhook({ webhook_url: webhookUrl.trim() });
+      setWebhookTestResult(res);
+    } catch (err: any) {
+      setWebhookTestResult({
+        success: false,
+        status_code: 0,
+        latency_ms: 0,
+        message: err.message,
+      });
+    } finally {
+      setTestingWebhook(false);
     }
   };
 
@@ -440,7 +464,38 @@ export default function SettingsPage() {
             </div>
 
             <div className="form-group">
-              <label>Outbound Webhook URL (Optional)</label>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <label style={{ margin: 0 }}>Outbound Webhook URL (Optional)</label>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleTestWebhook}
+                  disabled={testingWebhook || !webhookUrl.trim()}
+                  style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                >
+                  {testingWebhook ? "Testing Dispatch…" : "🚀 Test Webhook Dispatch"}
+                </button>
+              </div>
+
+              {webhookTestResult && (
+                <div
+                  style={{
+                    marginBottom: 10,
+                    padding: "10px 14px",
+                    borderRadius: "6px",
+                    border: `1px solid ${webhookTestResult.success ? "rgba(34, 197, 94, 0.4)" : "rgba(239, 68, 68, 0.4)"}`,
+                    background: webhookTestResult.success ? "rgba(34, 197, 94, 0.1)" : "rgba(239, 68, 68, 0.1)",
+                    color: webhookTestResult.success ? "var(--success)" : "var(--danger)",
+                    fontSize: "0.82rem",
+                  }}
+                >
+                  <div style={{ fontWeight: 600 }}>
+                    {webhookTestResult.success ? "✓ Webhook Delivered" : "✕ Delivery Failed"}
+                  </div>
+                  <div>{webhookTestResult.message}</div>
+                </div>
+              )}
+
               <input
                 type="url"
                 placeholder="https://discord.com/api/webhooks/... or https://hooks.slack.com/..."
@@ -448,7 +503,7 @@ export default function SettingsPage() {
                 onChange={(e) => setWebhookUrl(e.target.value)}
               />
               <small style={{ color: "var(--muted)", fontSize: "0.72rem", marginTop: 4 }}>
-                Sends a JSON payload on new eligible matches or when manual intervention is required.
+                Supports Discord, Slack, Zapier, n8n, and custom JSON webhook receivers.
               </small>
             </div>
           </div>

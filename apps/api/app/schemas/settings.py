@@ -51,3 +51,14 @@ class AITestResponse(BaseModel):
     model: str
     latency_ms: int
     message: str
+
+
+class WebhookTestRequest(BaseModel):
+    webhook_url: str | None = None
+
+
+class WebhookTestResponse(BaseModel):
+    success: bool
+    status_code: int
+    latency_ms: int
+    message: str

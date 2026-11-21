@@ -12,8 +12,11 @@ from app.schemas.settings import (
     AITestResponse,
     UserSettingsResponse,
     UserSettingsUpdate,
+    WebhookTestRequest,
+    WebhookTestResponse,
 )
 from app.services.ai_provider import get_ai_provider
+from app.services.webhook import deliver_webhook_payload
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
@@ -170,3 +173,39 @@ async def test_ai_connection(
             latency_ms=latency_ms,
             message=f"Connection failed: {str(e)}",
         )
+
+
+@router.post("/test-webhook", response_model=WebhookTestResponse)
+async def test_webhook(
+    payload: WebhookTestRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Dispatches a test ping payload to verify outbound webhook delivery.
+    Supports Discord, Slack, Zapier, n8n, and custom webhook HTTP endpoints.
+    """
+    settings = await _get_or_create_settings(user, db)
+    url = (payload.webhook_url or settings.webhook_url or "").strip()
+
+    if not url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No webhook URL provided in request or configured in user settings.",
+        )
+
+    success, status_code, latency_ms, msg = await deliver_webhook_payload(
+        webhook_url=url,
+        title="Webhook Test Event",
+        message="Your outbound webhook integration with Job Agent is connected and active!",
+        event_type="test.ping",
+        notif_type="system",
+        link_url="http://localhost:3000/settings",
+    )
+
+    return WebhookTestResponse(
+        success=success,
+        status_code=status_code,
+        latency_ms=latency_ms,
+        message=f"Dispatched test webhook ({msg}, latency: {latency_ms}ms)",
+    )

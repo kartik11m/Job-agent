@@ -147,3 +147,12 @@
   - [x] Comprehensive Settings UI ([`apps/web/app/settings/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/settings/page.tsx)) with radio cards for Mock/Ollama/Gemini, rate limits, match threshold sliders, and webhook integrations
   - [x] Global navigation integration ([`apps/web/components/Navbar.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/Navbar.tsx))
   - [x] Unit test suite for Settings schemas and masking utilities ([`tests/test_settings.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_settings.py))
+
+- [x] **Phase 16: Outbound Webhook Dispatcher & Event Broadcast Engine**
+  - [x] Outbound HTTP webhook delivery service in [`app/services/webhook.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/webhook.py)
+  - [x] Universal payload formatting with built-in Discord Embeds and Slack Blocks compatibility
+  - [x] Background asynchronous dispatch hooked directly into `dispatch_notification`
+  - [x] Webhook test endpoint (`POST /api/v1/settings/test-webhook`) with status and latency diagnostics
+  - [x] "🚀 Test Webhook Dispatch" button and live response badge in the [Settings UI](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/settings/page.tsx)
+  - [x] TypeScript API client method `testWebhook` in [`apps/web/lib/api.ts`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/lib/api.ts)
+  - [x] Unit test suite for Webhook schemas and empty URL validation ([`tests/test_webhook.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_webhook.py))
