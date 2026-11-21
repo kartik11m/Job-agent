@@ -16,6 +16,7 @@ from app.schemas.settings import (
     WebhookTestResponse,
 )
 from app.services.ai_provider import get_ai_provider
+from app.services.audit import record_audit_event
 from app.services.webhook import deliver_webhook_payload
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
@@ -121,6 +122,20 @@ async def update_settings(
 
     await db.commit()
     await db.refresh(settings)
+
+    await record_audit_event(
+        db=db,
+        action="settings.updated",
+        actor_type="user",
+        user_id=user.id,
+        details={
+            "ai_provider": settings.ai_provider,
+            "auto_apply": settings.auto_apply,
+            "max_daily_applications": settings.max_daily_applications,
+            "minimum_match_score": settings.minimum_match_score,
+        },
+    )
+
     return _format_settings_response(settings)
 
 

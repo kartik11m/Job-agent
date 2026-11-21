@@ -156,3 +156,12 @@
   - [x] "🚀 Test Webhook Dispatch" button and live response badge in the [Settings UI](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/settings/page.tsx)
   - [x] TypeScript API client method `testWebhook` in [`apps/web/lib/api.ts`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/lib/api.ts)
   - [x] Unit test suite for Webhook schemas and empty URL validation ([`tests/test_webhook.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_webhook.py))
+
+- [x] **Phase 17: Audit Trail & Compliance Inspector**
+  - [x] Tamper-evident logging service in [`app/services/audit.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/services/audit.py)
+  - [x] REST API endpoints (`GET /api/v1/audit`, `GET /api/v1/audit/summary`) with pagination and actor/action filters
+  - [x] Automatic compliance hooks for settings updates, application lifecycle events, and anti-bot detections
+  - [x] Dedicated Compliance Inspector dashboard ([`apps/web/app/audit/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/audit/page.tsx)) with policy badges (LinkedIn manual-only, CAPTCHA non-bypass, zero-hallucination grounding)
+  - [x] JSON detail payload inspector modal with actor styling (`USER`, `WORKER`, `SYSTEM`)
+  - [x] Global navigation link in [`apps/web/components/Navbar.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/Navbar.tsx)
+  - [x] Unit test suite for Audit schemas and summaries ([`tests/test_audit.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_audit.py))

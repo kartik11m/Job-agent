@@ -72,6 +72,12 @@ export function Navbar() {
         >
           Settings
         </Link>
+        <Link
+          href="/audit"
+          className={`nav-link ${pathname === "/audit" ? "active" : ""}`}
+        >
+          Audit
+        </Link>
 
         {completeness && (
           <div

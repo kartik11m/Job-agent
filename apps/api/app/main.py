@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.api.analytics import router as analytics_router
 from app.api.applications import action_router, router as applications_router
+from app.api.audit import router as audit_router
 from app.api.automation import router as automation_router
 from app.api.jobs import router as jobs_router
 from app.api.matches import router as matches_router
@@ -54,7 +55,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Job Agent API",
-    version="0.8.0",
+    version="0.9.0",
     description=(
         "AI-powered job search & application automation backend. "
         "Provides candidate profile management, resume processing, "
@@ -82,6 +83,7 @@ app.include_router(outreach_router, prefix="/api/v1")
 app.include_router(analytics_router, prefix="/api/v1")
 app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(settings_router, prefix="/api/v1")
+app.include_router(audit_router, prefix="/api/v1")
 
 
 @app.get("/health/live", tags=["Health"])

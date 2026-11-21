@@ -394,6 +394,30 @@ export interface WebhookTestResponse {
   message: string;
 }
 
+export interface AuditItem {
+  id: string;
+  user_id?: string;
+  action: string;
+  actor_type: string;
+  details: Record<string, any>;
+  ip_address?: string;
+  created_at: string;
+}
+
+export interface AuditListResponse {
+  total: number;
+  page: number;
+  page_size: number;
+  items: AuditItem[];
+}
+
+export interface AuditSummaryResponse {
+  total_events: number;
+  events_last_24h: number;
+  action_breakdown: Record<string, number>;
+  actor_breakdown: Record<string, number>;
+}
+
 const API_BASE =
   typeof window !== "undefined"
     ? "/api/backend"
@@ -706,4 +730,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  // Audit Trail & Compliance Inspector
+  listAuditLogs: (params?: { action?: string; actor_type?: string; page?: number; page_size?: number }) => {
+    const searchParams = new URLSearchParams();
+    if (params?.action) searchParams.append("action", params.action);
+    if (params?.actor_type) searchParams.append("actor_type", params.actor_type);
+    if (params?.page) searchParams.append("page", String(params.page));
+    if (params?.page_size) searchParams.append("page_size", String(params.page_size));
+    const qs = searchParams.toString();
+    return request<AuditListResponse>(`/audit${qs ? `?${qs}` : ""}`);
+  },
+  getAuditSummary: () => request<AuditSummaryResponse>("/audit/summary"),
 };
