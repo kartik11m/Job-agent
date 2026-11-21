@@ -205,3 +205,11 @@
   - [x] Email test endpoint (`POST /api/v1/settings/test-email`) with latency diagnostics and backend verification
   - [x] Settings UI integration ([`apps/web/app/settings/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/settings/page.tsx)) with Email Notification toggle, backend picker (Mock / SMTP / Resend), custom recipient address, and live "?? Test Email Dispatch" button
   - [x] Unit test suite ([`tests/test_email.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_email.py)) covering template rendering, XSS sanitization, mock outbox recording, and schema validation
+
+- [x] **Phase 22: Mobile-Responsive Dashboard & Dark Glass Polish**
+  - [x] Mobile hamburger menu & sliding drawer navigation in [`apps/web/components/Navbar.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/Navbar.tsx)
+  - [x] Auto-closing drawer on route transitions and overlay click
+  - [x] Custom dark glass scrollbar styling with smooth track and thumb transitions
+  - [x] Media query breakpoints for tablet (=960px), mobile (=640px), and compact phones (=380px) in [`apps/web/app/globals.css`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/globals.css)
+  - [x] Single-column form grid adaptation, compact step indicators, and vertical action button stacking on mobile
+  - [x] Responsive table wrappers and header typography scaling across all viewport widths
