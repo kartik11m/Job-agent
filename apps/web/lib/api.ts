@@ -214,6 +214,21 @@ export interface ActionRequiredItem {
   updated_at: string;
 }
 
+export interface InterviewEventItem {
+  id: string;
+  application_id: string;
+  round_name: string;
+  round_type: string;
+  scheduled_at: string;
+  duration_minutes: number;
+  interviewer_names?: string | null;
+  meeting_url?: string | null;
+  notes?: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ApplicationItem {
   id: string;
   user_id: string;
@@ -224,9 +239,13 @@ export interface ApplicationItem {
     | "pending_approval"
     | "submitting"
     | "submitted"
+    | "interviewing"
+    | "offered"
+    | "rejected"
     | "failed"
     | "cancelled"
-    | "manual_required";
+    | "manual_required"
+    | string;
   application_mode: "automated" | "manual_link" | "api_submit" | "unsupported";
   idempotency_key?: string;
   match_score?: number;
@@ -238,6 +257,7 @@ export interface ApplicationItem {
   updated_at: string;
   answers: ApplicationAnswer[];
   action_items: ActionRequiredItem[];
+  interviews?: InterviewEventItem[];
 }
 
 export interface ApplicationListResponse {
@@ -635,6 +655,27 @@ export const api = {
   cancelApplication: (id: string) =>
     request<ApplicationItem>(`/applications/${id}/cancel`, {
       method: "POST",
+    }),
+  updateApplicationStatus: (id: string, status: string, notes?: string) =>
+    request<ApplicationItem>(`/applications/${id}/status`, {
+      method: "PUT",
+      body: JSON.stringify({ status, notes }),
+    }),
+  listInterviews: (appId: string) =>
+    request<InterviewEventItem[]>(`/applications/${appId}/interviews`),
+  scheduleInterview: (appId: string, data: Partial<InterviewEventItem>) =>
+    request<InterviewEventItem>(`/applications/${appId}/interviews`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  updateInterview: (eventId: string, data: Partial<InterviewEventItem>) =>
+    request<InterviewEventItem>(`/applications/interviews/${eventId}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  deleteInterview: (eventId: string) =>
+    request<void>(`/applications/interviews/${eventId}`, {
+      method: "DELETE",
     }),
   approveAnswer: (appId: string, answerId: string, answerText?: string) =>
     request<ApplicationItem>(`/applications/${appId}/answers/${answerId}/approve`, {

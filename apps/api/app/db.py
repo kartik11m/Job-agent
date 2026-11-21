@@ -401,6 +401,9 @@ class Application(Base):
     action_items: Mapped[list["ActionRequiredItem"]] = relationship(
         back_populates="application", cascade="all, delete-orphan"
     )
+    interviews: Mapped[list["InterviewEvent"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan", order_by="InterviewEvent.scheduled_at.asc()"
+    )
 
 
 class ApplicationAnswer(Base):
@@ -478,6 +481,34 @@ class ActionRequiredItem(Base):
 
     user: Mapped["User"] = relationship(back_populates="action_items")
     application: Mapped["Application | None"] = relationship(back_populates="action_items")
+
+
+class InterviewEvent(Base):
+    """
+    Tracks scheduled and completed interview rounds for an application (Phase 24).
+    """
+    __tablename__ = "interview_events"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    application_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("applications.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    round_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    round_type: Mapped[str] = mapped_column(String(50), default="screening", nullable=False)
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=45, nullable=False)
+    interviewer_names: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    meeting_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="scheduled", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    application: Mapped["Application"] = relationship(back_populates="interviews")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.db import ActionRequiredItem, Application, ApplicationAnswer, CandidateProfile, JobListing, Resume, User
+from app.db import ActionRequiredItem, Application, ApplicationAnswer, CandidateProfile, InterviewEvent, JobListing, Resume, User
 from app.dependencies import get_current_user, get_db, get_redis
 from app.services.notifications import dispatch_notification
 from app.services.queue import enqueue_submission_job
@@ -37,7 +37,11 @@ from app.schemas.application import (
     ApplicationResponse,
     ApplicationResultUpdate,
     ApplicationStats,
+    ApplicationStatusTransition,
     AnswerApprovalRequest,
+    InterviewEventCreate,
+    InterviewEventResponse,
+    InterviewEventUpdate,
     ResolveActionRequest,
 )
 
@@ -60,6 +64,7 @@ async def _get_application_or_404(
         .options(
             selectinload(Application.answers),
             selectinload(Application.action_items),
+            selectinload(Application.interviews),
         )
     )
     app = result.scalar_one_or_none()
@@ -176,6 +181,9 @@ async def get_application_stats(
         failed=counts.get("failed", 0),
         cancelled=counts.get("cancelled", 0),
         manual_required=counts.get("manual_required", 0),
+        interviewing=counts.get("interviewing", 0),
+        offered=counts.get("offered", 0),
+        rejected=counts.get("rejected", 0),
     )
 
 
@@ -248,7 +256,11 @@ async def list_applications(
     base_q = (
         select(Application)
         .where(Application.user_id == user.id)
-        .options(selectinload(Application.answers), selectinload(Application.action_items))
+        .options(
+            selectinload(Application.answers),
+            selectinload(Application.action_items),
+            selectinload(Application.interviews),
+        )
         .order_by(Application.created_at.desc())
     )
     if status_filter:
@@ -456,6 +468,149 @@ async def update_application_result(
 
     await db.commit()
     return await _get_application_or_404(app_id, user, db)
+
+
+@router.put("/{app_id}/status", response_model=ApplicationResponse)
+async def update_application_status(
+    app_id: UUID,
+    payload: ApplicationStatusTransition,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Manually update the status of an application in the pipeline (e.g. interviewing, offered, rejected).
+    """
+    app = await _get_application_or_404(app_id, user, db)
+    app.status = payload.status
+    if payload.notes is not None:
+        app.notes = payload.notes
+    if payload.status == "submitted" and not app.submitted_at:
+        app.submitted_at = datetime.now(tz=timezone.utc)
+
+    await db.commit()
+    return await _get_application_or_404(app_id, user, db)
+
+
+# ─── Interview Activity & Timeline Endpoints (Phase 24) ──────────────────────
+
+@router.get("/{app_id}/interviews", response_model=list[InterviewEventResponse])
+async def list_interviews_for_application(
+    app_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List all scheduled and completed interview rounds for an application."""
+    await _get_application_or_404(app_id, user, db)
+    result = await db.execute(
+        select(InterviewEvent)
+        .where(InterviewEvent.application_id == app_id)
+        .order_by(InterviewEvent.scheduled_at.asc())
+    )
+    return result.scalars().all()
+
+
+@router.post("/{app_id}/interviews", response_model=InterviewEventResponse, status_code=status.HTTP_201_CREATED)
+async def schedule_interview_round(
+    app_id: UUID,
+    payload: InterviewEventCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Log or schedule an interview round for an application.
+    Automatically advances application status to 'interviewing' if it was submitted/prepared.
+    """
+    app = await _get_application_or_404(app_id, user, db)
+
+    interview = InterviewEvent(
+        application_id=app.id,
+        round_name=payload.round_name,
+        round_type=payload.round_type,
+        scheduled_at=payload.scheduled_at,
+        duration_minutes=payload.duration_minutes,
+        interviewer_names=payload.interviewer_names,
+        meeting_url=payload.meeting_url,
+        notes=payload.notes,
+        status=payload.status,
+    )
+    db.add(interview)
+
+    if app.status in ("prepared", "submitted", "manual_required"):
+        app.status = "interviewing"
+
+    await db.commit()
+    await db.refresh(interview)
+
+    await dispatch_notification(
+        db=db,
+        user_id=user.id,
+        title=f"🎯 Interview Logged: {payload.round_name}",
+        message=f"Round '{payload.round_name}' scheduled for {payload.scheduled_at.strftime('%b %d, %Y at %H:%M UTC')}.",
+        notif_type="application_update",
+        link_url="/applications",
+    )
+
+    return interview
+
+
+@router.put("/interviews/{event_id}", response_model=InterviewEventResponse)
+async def update_interview_event(
+    event_id: UUID,
+    payload: InterviewEventUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update details, status, notes, or time for a scheduled interview round."""
+    result = await db.execute(
+        select(InterviewEvent)
+        .join(Application, Application.id == InterviewEvent.application_id)
+        .where(InterviewEvent.id == event_id, Application.user_id == user.id)
+    )
+    event = result.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Interview round not found")
+
+    if payload.round_name is not None:
+        event.round_name = payload.round_name
+    if payload.round_type is not None:
+        event.round_type = payload.round_type
+    if payload.scheduled_at is not None:
+        event.scheduled_at = payload.scheduled_at
+    if payload.duration_minutes is not None:
+        event.duration_minutes = payload.duration_minutes
+    if payload.interviewer_names is not None:
+        event.interviewer_names = payload.interviewer_names
+    if payload.meeting_url is not None:
+        event.meeting_url = payload.meeting_url
+    if payload.notes is not None:
+        event.notes = payload.notes
+    if payload.status is not None:
+        event.status = payload.status
+
+    await db.commit()
+    await db.refresh(event)
+    return event
+
+
+@router.delete("/interviews/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_interview_event(
+    event_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Remove a logged interview event."""
+    result = await db.execute(
+        select(InterviewEvent)
+        .join(Application, Application.id == InterviewEvent.application_id)
+        .where(InterviewEvent.id == event_id, Application.user_id == user.id)
+    )
+    event = result.scalar_one_or_none()
+    if not event:
+        raise HTTPException(status_code=404, detail="Interview round not found")
+
+    await db.delete(event)
+    await db.commit()
+    return None
 
 
 # ─── Action Required endpoints ────────────────────────────────────────────────

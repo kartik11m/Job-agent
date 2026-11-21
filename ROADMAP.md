@@ -221,3 +221,16 @@
   - [x] Automated board performance categorization (`High Yield`, `Solid Performer`, `Untapped`) and AI sourcing recommendations
   - [x] Analytics UI upgrade ([`apps/web/app/analytics/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/analytics/page.tsx)) with Success Rate KPI cards, Job Board Yield ROI comparison table, visual progress bars, and Sourcing Optimization recommendations
   - [x] Unit test suite ([`tests/test_analytics.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_analytics.py)) covering ROI schemas, zero-division protection, and rating classification
+
+- [x] **Phase 24: Application Timeline, Kanban Pipeline & Interview Tracker**
+  - [x] Alembic migration [`0010_interviews_schema.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/migrations/versions/0010_interviews_schema.py) — creates `interview_events` table for tracking rounds, meeting URLs, duration, and notes
+  - [x] Database model `InterviewEvent` with `Application` cascade relationship in [`app/db.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/db.py)
+  - [x] REST endpoints in [`app/api/applications.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/app/api/applications.py):
+    - `PUT /api/v1/applications/{id}/status` — pipeline state progression (`interviewing`, `offered`, `rejected`)
+    - `GET /api/v1/applications/{id}/interviews` — lists interview rounds for an application
+    - `POST /api/v1/applications/{id}/interviews` — schedules an interview and auto-advances application status
+    - `PUT /api/v1/applications/interviews/{event_id}` — updates notes, status, meeting links
+    - `DELETE /api/v1/applications/interviews/{event_id}` — removes an interview event
+  - [x] Interactive Kanban Board View & List View toggle in [`apps/web/app/applications/page.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/app/applications/page.tsx)
+  - [x] Interview Scheduler Modal with round types (Screening, Technical Coding, System Design, Behavioral, Executive), meeting links, and prep notes
+  - [x] Unit test suite ([`tests/test_interviews.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_interviews.py)) covering interview schemas, status transitions, and pipeline summary stats

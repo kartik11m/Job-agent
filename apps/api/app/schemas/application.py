@@ -1,10 +1,10 @@
-"""Pydantic schemas for the Application State Machine (Phase 4)."""
+"""Pydantic schemas for the Application State Machine & Interview Timeline (Phases 4 & 24)."""
 
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ─── Application Answer ───────────────────────────────────────────────────────
@@ -33,7 +33,7 @@ class ApplicationAnswerResponse(ApplicationAnswerBase):
 
 
 class AnswerApprovalRequest(BaseModel):
-    answer_text: str | None = None  # Optional override before approving
+    answer_text: str | None = None
 
 
 # ─── Action Required Items ────────────────────────────────────────────────────
@@ -59,11 +59,57 @@ class ResolveActionRequest(BaseModel):
     resolved_input: dict[str, Any]
 
 
+# ─── Interview Events (Phase 24) ──────────────────────────────────────────────
+
+class InterviewEventCreate(BaseModel):
+    round_name: str = Field(..., max_length=100)
+    round_type: str = Field("screening", max_length=50)
+    scheduled_at: datetime
+    duration_minutes: int = 45
+    interviewer_names: str | None = None
+    meeting_url: str | None = None
+    notes: str | None = None
+    status: str = "scheduled"
+
+
+class InterviewEventUpdate(BaseModel):
+    round_name: str | None = None
+    round_type: str | None = None
+    scheduled_at: datetime | None = None
+    duration_minutes: int | None = None
+    interviewer_names: str | None = None
+    meeting_url: str | None = None
+    notes: str | None = None
+    status: str | None = None
+
+
+class InterviewEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    application_id: UUID
+    round_name: str
+    round_type: str
+    scheduled_at: datetime
+    duration_minutes: int
+    interviewer_names: str | None = None
+    meeting_url: str | None = None
+    notes: str | None = None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
+
 # ─── Application ──────────────────────────────────────────────────────────────
 
 class ApplicationCreate(BaseModel):
     job_listing_id: UUID
     resume_id: UUID | None = None
+    notes: str | None = None
+
+
+class ApplicationStatusTransition(BaseModel):
+    status: str
     notes: str | None = None
 
 
@@ -94,6 +140,7 @@ class ApplicationResponse(BaseModel):
     updated_at: datetime
     answers: list[ApplicationAnswerResponse] = []
     action_items: list[ActionRequiredItemResponse] = []
+    interviews: list[InterviewEventResponse] = []
 
 
 class ApplicationListResponse(BaseModel):
@@ -103,7 +150,6 @@ class ApplicationListResponse(BaseModel):
     items: list[ApplicationResponse]
 
 
-# Status summary for the dashboard
 class ApplicationStats(BaseModel):
     total: int
     prepared: int
@@ -113,3 +159,6 @@ class ApplicationStats(BaseModel):
     failed: int
     cancelled: int
     manual_required: int
+    interviewing: int = 0
+    offered: int = 0
+    rejected: int = 0
