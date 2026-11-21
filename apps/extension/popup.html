@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Job Agent Companion</title>
+  <style>
+    :root {
+      --background: #090d16;
+      --card-bg: #111827;
+      --card-border: #1f293d;
+      --primary: #38bdf8;
+      --primary-hover: #0284c7;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --muted: #94a3b8;
+      --foreground: #f1f5f9;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      width: 360px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--background);
+      color: var(--foreground);
+      padding: 16px;
+      font-size: 13px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 800;
+      color: var(--primary);
+      font-size: 14px;
+    }
+    .status-dot {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--danger);
+    }
+    .dot.connected {
+      background: var(--success);
+      box-shadow: 0 0 6px rgba(34, 197, 94, 0.6);
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .btn {
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: none;
+      transition: all 0.15s ease;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: #000;
+    }
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--foreground);
+      border: 1px solid var(--card-border);
+    }
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .btn-success {
+      background: var(--success);
+      color: #000;
+    }
+    .actions-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+    .badge-primary {
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--primary);
+    }
+    .badge-success {
+      background: rgba(34, 197, 94, 0.15);
+      color: var(--success);
+    }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 14px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <span>⚡</span> Job Agent Companion
+    </div>
+    <div class="status-dot">
+      <div id="statusDot" class="dot"></div>
+      <span id="statusText">Checking API...</span>
+    </div>
+  </div>
+
+  <!-- Active Page Card -->
+  <div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px;">
+      <span style="font-size: 10px; text-transform: uppercase; color: var(--muted); font-weight: 700;">
+        Active Page Target
+      </span>
+      <span id="platformBadge" class="badge badge-primary">Scanning...</span>
+    </div>
+    <div id="jobTitle" style="font-weight: 700; color: var(--foreground); margin-bottom: 2px;">
+      Detecting job listing...
+    </div>
+    <div id="companyName" style="color: var(--muted); font-size: 11px; margin-bottom: 10px;">
+      Loading page context...
+    </div>
+
+    <!-- Match score preview -->
+    <div id="matchScoreContainer" style="display: none; padding: 8px; background: rgba(56, 189, 248, 0.08); border-radius: 6px; margin-bottom: 10px; border: 1px solid rgba(56, 189, 248, 0.2);">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <span style="font-size: 11px; color: var(--muted);">Candidate Match Rating:</span>
+        <strong id="matchScoreVal" style="color: var(--primary); font-size: 13px;">85% Match</strong>
+      </div>
+    </div>
+
+    <div class="actions-grid">
+      <button id="btnAutofill" class="btn btn-primary">
+        🪄 Autofill Form
+      </button>
+      <button id="btnScore" class="btn btn-secondary">
+        ⚡ Check Match
+      </button>
+    </div>
+    <div id="autofillFeedback" style="font-size: 11px; text-align: center; margin-top: 6px; color: var(--success); display: none;"></div>
+  </div>
+
+  <!-- Verified Quick Answers -->
+  <div class="card">
+    <div style="font-size: 10px; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 8px;">
+      Verified Profile Quick-Copy
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px;">
+      <button id="btnCopyLinkedIn" class="btn btn-secondary" style="justify-content: space-between;">
+        <span>🔗 LinkedIn URL</span>
+        <span style="font-size: 10px; color: var(--muted);">Click to Copy</span>
+      </button>
+      <button id="btnCopyGitHub" class="btn btn-secondary" style="justify-content: space-between;">
+        <span>💻 GitHub URL</span>
+        <span style="font-size: 10px; color: var(--muted);">Click to Copy</span>
+      </button>
+      <button id="btnCopyAvailability" class="btn btn-secondary" style="justify-content: space-between;">
+        <span>🗓️ Availability / Notice</span>
+        <span style="font-size: 10px; color: var(--muted);">Click to Copy</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>v1.0.0 • Local Monorepo</span>
+    <a href="http://localhost:3000" target="_blank">Open Full Dashboard ↗</a>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

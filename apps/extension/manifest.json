@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Job Agent Companion",
+  "version": "1.0.0",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "description": "Browser assistant for Job Agent — instant ATS match scoring, verified profile autofill, and terms-compliant application copilot.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*",
+    "*://*.greenhouse.io/*",
+    "*://*.lever.co/*",
+    "*://*.linkedin.com/*",
+    "*://*.myworkdayjobs.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Job Agent Assistant"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.greenhouse.io/*",
+        "*://*.lever.co/*",
+        "*://*.linkedin.com/*",
+        "*://*.myworkdayjobs.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

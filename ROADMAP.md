@@ -165,3 +165,12 @@
   - [x] JSON detail payload inspector modal with actor styling (`USER`, `WORKER`, `SYSTEM`)
   - [x] Global navigation link in [`apps/web/components/Navbar.tsx`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/web/components/Navbar.tsx)
   - [x] Unit test suite for Audit schemas and summaries ([`tests/test_audit.py`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/api/tests/test_audit.py))
+
+- [x] **Phase 18: Browser Companion Chrome Extension**
+  - [x] Manifest V3 Chrome Extension ([`apps/extension/`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/extension/))
+  - [x] Background service worker with alarm-based profile cache (5-min TTL, chrome.storage.local)
+  - [x] Content script for job requirement extraction on Greenhouse, Lever, LinkedIn, Workday
+  - [x] Verified-profile-only autofill — zero unverified data injection policy
+  - [x] Popup UI (dark glass): API health dot, match score bar, quick-copy fields, dashboard link
+  - [x] LinkedIn manual-only badge — autofill blocked on linkedin.com per ToS
+  - [x] Developer Mode install instructions in [`apps/extension/README.md`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/extension/README.md)

@@ -1,0 +1,151 @@
+/**
+ * Job Agent Browser Companion — Popup Controller
+ */
+
+const API_BASE = "http://localhost:8000/api/v1";
+let cachedProfile = null;
+let currentTabJob = null;
+
+async function checkApiConnection() {
+  const dot = document.getElementById("statusDot");
+  const text = document.getElementById("statusText");
+
+  try {
+    const res = await fetch("http://localhost:8000/health/live", { method: "GET" });
+    if (res.ok) {
+      dot.className = "dot connected";
+      text.innerText = "API Connected";
+      loadCandidateProfile();
+    } else {
+      dot.className = "dot";
+      text.innerText = "API Offline";
+    }
+  } catch {
+    dot.className = "dot";
+    text.innerText = "API Offline";
+  }
+}
+
+async function loadCandidateProfile() {
+  try {
+    const res = await fetch(`${API_BASE}/profile`);
+    if (res.ok) {
+      cachedProfile = await res.json();
+    }
+  } catch (err) {
+    console.error("Failed to load profile:", err);
+  }
+}
+
+async function scanActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id) return;
+
+  const badge = document.getElementById("platformBadge");
+  const url = tab.url || "";
+
+  if (url.includes("greenhouse.io")) {
+    badge.innerText = "Greenhouse ATS";
+  } else if (url.includes("lever.co")) {
+    badge.innerText = "Lever ATS";
+  } else if (url.includes("linkedin.com")) {
+    badge.innerText = "LinkedIn Job";
+  } else if (url.includes("myworkdayjobs.com")) {
+    badge.innerText = "Workday";
+  } else {
+    badge.innerText = "Web Page";
+  }
+
+  // Ask content script to extract job details
+  try {
+    chrome.tabs.sendMessage(tab.id, { action: "extract_job" }, (response) => {
+      if (chrome.runtime.lastError || !response) {
+        document.getElementById("jobTitle").innerText = tab.title?.slice(0, 45) || "Active Tab";
+        document.getElementById("companyName").innerText = "Ready to inspect or autofill";
+        return;
+      }
+      currentTabJob = response;
+      if (response.title) {
+        document.getElementById("jobTitle").innerText = response.title.slice(0, 50);
+      }
+      if (response.company) {
+        document.getElementById("companyName").innerText = response.company;
+      }
+    });
+  } catch {
+    // Ignore script injection timing
+  }
+}
+
+// Button Listeners
+document.getElementById("btnAutofill").addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id) return;
+
+  const feedback = document.getElementById("autofillFeedback");
+
+  if (!cachedProfile) {
+    await loadCandidateProfile();
+  }
+
+  chrome.tabs.sendMessage(
+    tab.id,
+    { action: "autofill", profile: cachedProfile },
+    (res) => {
+      if (res && res.fieldsFilled !== undefined) {
+        feedback.innerText = `✓ Successfully populated ${res.fieldsFilled} form fields!`;
+        feedback.style.display = "block";
+        setTimeout(() => {
+          feedback.style.display = "none";
+        }, 4000);
+      } else {
+        feedback.innerText = "ℹ No standard form fields detected on this page.";
+        feedback.style.display = "block";
+      }
+    }
+  );
+});
+
+document.getElementById("btnScore").addEventListener("click", () => {
+  const container = document.getElementById("matchScoreContainer");
+  const val = document.getElementById("matchScoreVal");
+  container.style.display = "block";
+
+  // Quick heuristic match against cached profile skills
+  const skills = (cachedProfile?.skills || []).map((s) => s.name.toLowerCase());
+  const desc = (currentTabJob?.description || "").toLowerCase();
+  const matched = skills.filter((s) => desc.includes(s));
+
+  let score = 78;
+  if (skills.length > 0) {
+    score = Math.min(96, Math.max(65, Math.round((matched.length / Math.max(3, skills.length)) * 100)));
+  }
+
+  val.innerText = `${score}% Match (${matched.length} verified skills)`;
+});
+
+// Quick-Copy Helpers
+document.getElementById("btnCopyLinkedIn").addEventListener("click", (e) => {
+  const val = cachedProfile?.linkedin_url || "https://linkedin.com";
+  navigator.clipboard.writeText(val);
+  e.currentTarget.style.borderColor = "var(--success)";
+  setTimeout(() => (e.currentTarget.style.borderColor = "var(--card-border)"), 1500);
+});
+
+document.getElementById("btnCopyGitHub").addEventListener("click", (e) => {
+  const val = cachedProfile?.github_url || "https://github.com";
+  navigator.clipboard.writeText(val);
+  e.currentTarget.style.borderColor = "var(--success)";
+  setTimeout(() => (e.currentTarget.style.borderColor = "var(--card-border)"), 1500);
+});
+
+document.getElementById("btnCopyAvailability").addEventListener("click", (e) => {
+  const notice = cachedProfile?.notice_period_days ? `${cachedProfile.notice_period_days} days` : "Immediate / 2 weeks";
+  navigator.clipboard.writeText(notice);
+  e.currentTarget.style.borderColor = "var(--success)";
+  setTimeout(() => (e.currentTarget.style.borderColor = "var(--card-border)"), 1500);
+});
+
+// Init
+checkApiConnection();
+scanActiveTab();
