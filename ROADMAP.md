@@ -174,3 +174,12 @@
   - [x] Popup UI (dark glass): API health dot, match score bar, quick-copy fields, dashboard link
   - [x] LinkedIn manual-only badge — autofill blocked on linkedin.com per ToS
   - [x] Developer Mode install instructions in [`apps/extension/README.md`](file:///C:/Users/karti/.gemini/antigravity/scratch/job-agent/apps/extension/README.md)
+
+- [x] **Phase 19: OpenAPI TypeScript Client SDK Generation**
+  - [x] `scripts/export_openapi.py` — Python script that imports the FastAPI app without a live server and dumps `openapi.json`
+  - [x] `scripts/gen-api.mjs` — Node.js runner that fetches live schema (or falls back to Python), runs `openapi-typescript`, writes `apps/web/lib/api-client/schema.d.ts`
+  - [x] `apps/web/lib/api-client/index.ts` — Hand-generated but schema-faithful strongly-typed fetch client (zero extra runtime deps)
+  - [x] `pnpm run gen:api` and `pnpm run typecheck` scripts added to `apps/web/package.json`
+  - [x] `openapi-typescript ^7.4.0` added as devDependency
+  - [x] `apps/api/tests/test_openapi_schema.py` — validates schema completeness: OpenAPI version, expected path prefixes, component types
+  - [x] `lib/api.legacy.ts` stub kept for smooth migration; existing pages continue to import from `lib/api.ts`
