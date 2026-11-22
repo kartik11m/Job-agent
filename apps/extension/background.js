@@ -396,11 +396,45 @@ async function doAdvance(state) {
     return skipJob(state, 'Could not interact with form buttons');
   }
 
+  // 1. Human verification (CAPTCHA) detected
+  if (result.captcha) {
+    console.warn('[AP] CAPTCHA detected for job:', state.currentJob?.title);
+    const pending = [
+      ...(state.pendingJobs || []),
+      {
+        ...state.currentJob,
+        questions: [{ label: 'Human verification (CAPTCHA) detected on Indeed tab', type: 'captcha', options: [] }],
+        addedAt: new Date().toISOString(),
+        status: 'pending_captcha'
+      }
+    ];
+    updateBadge(pending.length);
+
+    // Keep modal OPEN for the user to solve in their tab!
+    await setState({
+      running: false,
+      phase: 'paused_captcha',
+      pendingJobs: pending,
+      statusMsg: `⚠️ Action Required: CAPTCHA detected for "${state.currentJob?.title}". Please complete it in your Indeed tab!`,
+    });
+
+    try {
+      await cmd(state.tabId, 'show_captcha_alert', {
+        jobTitle: state.currentJob?.title || 'Indeed Job',
+      });
+    } catch {}
+    return;
+  }
+
+  // 2. Application successfully submitted
   if (result.submitted) {
+    console.log('[AP] Application submitted for:', state.currentJob?.title);
+    await new Promise(r => setTimeout(r, 1500));
     await cmd(state.tabId, 'dismiss_modal');
     return applyJob(state);
   }
 
+  // 3. Advanced to next step
   if (result.advanced) {
     const fillStep = (state.fillStep || 0) + 1;
     if (fillStep > 10) return skipJob(state, 'Too many form steps — skipped');
@@ -409,11 +443,10 @@ async function doAdvance(state) {
     return;
   }
 
-  // Stuck — no next/submit button visible
+  // 4. Stuck — check for unanswered questions or treat step 0 as 1-click
   const fillStep = state.fillStep || 0;
   if (fillStep === 0) {
-    // Probably a 1-click apply — count it as applied
-    console.log('[AP] No form buttons found on step 0 — treating as 1-click apply');
+    console.log('[AP] No form buttons found on step 0 — checking if 1-click apply');
     await cmd(state.tabId, 'dismiss_modal');
     return applyJob(state);
   }
@@ -546,6 +579,52 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (_tickTimer) { clearTimeout(_tickTimer); _tickTimer = null; }
     sendResponse({ ok: true });
     setState({ running: false, statusMsg: '🛑 Stopped by user.' }).catch(() => {});
+    return false;
+  }
+
+  // ── RESUME_AUTOPILOT: Resume after CAPTCHA or paused state ──
+  if (msg.type === 'RESUME_AUTOPILOT') {
+    const tabId = msg.tabId || sender?.tab?.id;
+    sendResponse({ ok: true });
+    ;(async () => {
+      try {
+        const state = await getState();
+        const activeTabId = tabId || state.tabId;
+        await setState({
+          running: true,
+          statusMsg: '🔄 Checking verification and submitting application...',
+        });
+
+        // Try to click submit on the open modal
+        const submitRes = await cmd(activeTabId, 'click_next_or_submit', { platform: state.platform });
+        if (submitRes?.submitted) {
+          await new Promise(r => setTimeout(r, 1500));
+          await cmd(activeTabId, 'dismiss_modal');
+          await applyJob(state);
+        } else if (submitRes?.captcha) {
+          // Still unsolved!
+          await setState({
+            running: false,
+            phase: 'paused_captcha',
+            statusMsg: `⚠️ CAPTCHA puzzle is still active. Please solve it in your tab first!`,
+          });
+          try {
+            await cmd(activeTabId, 'show_captcha_alert', { jobTitle: state.currentJob?.title });
+          } catch {}
+        } else {
+          // Modal was already closed or submitted manually by user -> advance to next job
+          await setState({
+            running: true,
+            phase: 'next_job',
+            currentJobIndex: (state.currentJobIndex || 0) + 1,
+            statusMsg: '▶️ Resuming Auto-Pilot for next job...',
+          });
+          scheduleTick(500);
+        }
+      } catch (e) {
+        console.error('[AP] RESUME_AUTOPILOT error:', e);
+      }
+    })();
     return false;
   }
 

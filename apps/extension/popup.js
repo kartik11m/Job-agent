@@ -36,6 +36,12 @@ function renderState(state) {
   const applied  = state.appliedJobs?.length  || 0;
   const pending  = state.pendingJobs?.length  || 0;
   const skipped  = state.skippedJobs?.length  || 0;
+  const isCaptcha = state.phase === 'paused_captcha';
+
+  const captchaAlert = document.getElementById('captchaAlert');
+  if (captchaAlert) {
+    captchaAlert.style.display = isCaptcha ? 'block' : 'none';
+  }
 
   if (state.running) {
     if (statusEl) {
@@ -44,6 +50,18 @@ function renderState(state) {
     }
     if (startBtn) startBtn.style.display = 'none';
     if (stopBtn)  stopBtn.style.display  = '';
+  } else if (isCaptcha) {
+    if (statusEl) {
+      statusEl.textContent = state.statusMsg || '⚠️ Action Required: CAPTCHA detected';
+      statusEl.style.color = '#f59e0b';
+    }
+    if (startBtn) {
+      startBtn.style.display = '';
+      startBtn.disabled = false;
+      startBtn.textContent = '✅ Verified — Submit & Resume';
+      startBtn.className = 'btn btn-warning mb8';
+    }
+    if (stopBtn) stopBtn.style.display = 'none';
   } else {
     if (statusEl) {
       statusEl.textContent = state.statusMsg || 'Idle — open a job search page and start.';
@@ -53,6 +71,7 @@ function renderState(state) {
       startBtn.style.display = '';
       startBtn.disabled = false;
       startBtn.textContent = '🚀 Start Auto-Pilot on This Page';
+      startBtn.className = 'btn btn-green mb8';
     }
     if (stopBtn) stopBtn.style.display = 'none';
   }
@@ -197,6 +216,20 @@ document.getElementById('btnStart')?.addEventListener('click', async () => {
   const btn = document.getElementById('btnStart');
   const stopBtn = document.getElementById('btnStop');
   const statusEl = document.getElementById('apStatus');
+
+  const currentState = await getState();
+  if (currentState.phase === 'paused_captcha') {
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Submitting...';
+    }
+    if (statusEl) {
+      statusEl.textContent = '🔄 Submitting application and resuming Auto-Pilot...';
+      statusEl.style.color = '#38bdf8';
+    }
+    chrome.runtime.sendMessage({ type: 'RESUME_AUTOPILOT' }).catch(() => {});
+    return;
+  }
 
   if (btn) {
     btn.disabled = true;

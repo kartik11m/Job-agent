@@ -38,6 +38,7 @@
 
   .btn{width:100%;padding:9px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;border:none;display:flex;align-items:center;justify-content:center;gap:6px;transition:all .15s;}
   .btn-green{background:linear-gradient(135deg,#10b981,#059669);color:#fff;box-shadow:0 3px 10px rgba(16,185,129,.3);}
+  .btn-warning{background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;box-shadow:0 3px 10px rgba(245,158,11,.3);}
   .btn-red{background:#ef4444;color:#fff;}
   .btn-ghost{background:rgba(255,255,255,.07);color:var(--fg);border:1px solid var(--border);}
   .btn:hover{opacity:.88;}
@@ -85,6 +86,11 @@
 
 <div class="pending-alert" id="pendingAlert">
   ⏸️ <span id="pendingCount">0</span> job(s) need your answers — open Dashboard
+</div>
+
+<div class="captcha-alert" id="captchaAlert" style="display:none; background:rgba(245,158,11,.15); border:1px solid #f59e0b; border-radius:8px; padding:10px 12px; margin-bottom:10px; font-size:12px; color:#f59e0b; line-height:1.4;">
+  ⚠️ <strong>CAPTCHA Verification Required</strong><br>
+  Indeed requires human verification. Please complete the CAPTCHA in your tab, then click below to submit and continue.
 </div>
 
 <button class="btn btn-green mb8" id="btnStart">🚀 Start Auto-Pilot on This Page</button>

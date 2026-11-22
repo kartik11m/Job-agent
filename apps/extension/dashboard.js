@@ -29,14 +29,27 @@ function renderState(state) {
   const stopBtn  = document.getElementById('btnStopAP');
   const bt       = document.getElementById('bannerText');
 
+  const isCaptcha = state.phase === 'paused_captcha';
+
   if (state.running) {
     if (banner) banner.classList.remove('hidden');
     if (bt) bt.textContent = state.statusMsg || 'Auto-Pilot is actively running...';
     if (startBtn) startBtn.classList.add('hidden');
     if (stopBtn) stopBtn.classList.remove('hidden');
+  } else if (isCaptcha) {
+    if (banner) banner.classList.remove('hidden');
+    if (bt) bt.textContent = state.statusMsg || '⚠️ CAPTCHA detected on Indeed: Complete verification in your tab then click Resume.';
+    if (startBtn) {
+      startBtn.classList.remove('hidden');
+      startBtn.textContent = '▶️ Submit & Resume';
+    }
+    if (stopBtn) stopBtn.classList.add('hidden');
   } else {
     if (banner) banner.classList.add('hidden');
-    if (startBtn) startBtn.classList.remove('hidden');
+    if (startBtn) {
+      startBtn.classList.remove('hidden');
+      startBtn.textContent = '🚀 Start Auto-Pilot';
+    }
     if (stopBtn) stopBtn.classList.add('hidden');
   }
 
@@ -298,6 +311,15 @@ document.querySelectorAll('.tab').forEach(btn => {
 // ── Global Header Buttons ─────────────────────────────────────────────────────
 
 document.getElementById('btnStartAP').addEventListener('click', async () => {
+  const { apState } = await chrome.storage.local.get('apState');
+  if (apState?.phase === 'paused_captcha') {
+    const btn = document.getElementById('btnStartAP');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Submitting...'; }
+    await chrome.runtime.sendMessage({ type: 'RESUME_AUTOPILOT' });
+    if (btn) { btn.disabled = false; btn.textContent = '▶️ Submit & Resume'; }
+    return;
+  }
+
   const tabs = await chrome.tabs.query({ active: true });
   let jobTab = tabs[0];
 

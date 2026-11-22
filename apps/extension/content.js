@@ -37,6 +37,26 @@ function isVisible(el) {
   }
 }
 
+function safeClick(el) {
+  if (!el) return false;
+  try {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch {
+    try { el.scrollIntoView(); } catch {}
+  }
+  const opts = { bubbles: true, cancelable: true, view: window };
+  try { el.dispatchEvent(new PointerEvent('pointerdown', opts)); } catch {}
+  try { el.dispatchEvent(new MouseEvent('mousedown', opts)); } catch {}
+  try { el.dispatchEvent(new PointerEvent('pointerup', opts)); } catch {}
+  try { el.dispatchEvent(new MouseEvent('mouseup', opts)); } catch {}
+  try {
+    el.click();
+  } catch {
+    try { el.dispatchEvent(new MouseEvent('click', opts)); } catch {}
+  }
+  return true;
+}
+
 function setVal(el, val) {
   if (!el || val === undefined || val === null) return false;
   const str = String(val);
@@ -668,32 +688,172 @@ function fillForm(profile, savedAnswers, platform) {
   return { fieldsFilled, unansweredRequired };
 }
 
+// ─── COMMAND: scroll_modal_down ───────────────────────────────────────────────
+
+function scrollModalDown() {
+  try {
+    window.scrollTo({
+      top: Math.max(document.body?.scrollHeight || 0, document.documentElement?.scrollHeight || 0),
+      behavior: 'smooth'
+    });
+    window.dispatchEvent(new Event('scroll'));
+  } catch {}
+
+  const selectors = [
+    'main',
+    '.ia-BasePage',
+    '.ia-BasePage-component',
+    '.ia-container',
+    '#ia-container',
+    'div[role="dialog"]',
+    '.ia-Review',
+    'div[class*="review" i]',
+    'div[class*="modal" i]',
+    'div[class*="dialog" i]',
+    'form',
+    '.jobsearch-ViewjobPaneWrapper',
+    '[data-testid*="scrollable" i]',
+    '[class*="content" i]'
+  ];
+
+  for (const sel of selectors) {
+    try {
+      const els = document.querySelectorAll(sel);
+      for (const el of els) {
+        if (!isVisible(el)) continue;
+        if (el.scrollHeight > el.clientHeight) {
+          el.scrollTop = el.scrollHeight;
+          el.dispatchEvent(new Event('scroll', { bubbles: true }));
+        }
+      }
+    } catch {}
+  }
+  return true;
+}
+
+// ─── HELPER: detectCaptcha ────────────────────────────────────────────────────
+
+function detectCaptcha() {
+  const captchaSelectors = [
+    // Arkose Labs / FunCaptcha (used by Indeed)
+    'iframe[src*="arkoselabs"]',
+    'iframe[src*="arkose"]',
+    'iframe[src*="client-api.arkoselabs.com"]',
+    '#enforcementFrame',
+    'iframe#fc-iframe-wrap',
+    'div[id*="arkose" i]',
+    'div[class*="arkose" i]',
+    'div[data-testid*="arkose" i]',
+    // Google reCAPTCHA
+    'iframe[src*="recaptcha"]',
+    'iframe[title*="recaptcha" i]',
+    '.g-recaptcha',
+    'div[id*="recaptcha" i]',
+    'div[class*="recaptcha" i]',
+    // hCaptcha
+    'iframe[src*="hcaptcha"]',
+    'iframe[title*="hcaptcha" i]',
+    '.h-captcha',
+    'div[id*="hcaptcha" i]',
+    'div[class*="hcaptcha" i]',
+    // Cloudflare Turnstile
+    'iframe[src*="turnstile"]',
+    'iframe[src*="challenges.cloudflare.com"]',
+    '.cf-turnstile',
+    'div[id*="turnstile" i]',
+    'div[class*="turnstile" i]',
+    // Indeed Generic & Custom Challenge Containers
+    '[data-testid*="captcha" i]',
+    'div[class*="captcha" i]',
+    'div[id*="captcha" i]',
+    '#captcha-container',
+    '.ia-Captcha',
+    'iframe[title*="challenge" i]',
+    'div[class*="challenge" i]',
+    'div[id*="challenge" i]'
+  ];
+
+  for (const s of captchaSelectors) {
+    try {
+      const els = document.querySelectorAll(s);
+      for (const el of els) {
+        if (!isVisible(el)) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 20 || rect.height < 20) continue;
+
+        // Check if already solved
+        const rcResp = document.querySelector('textarea#g-recaptcha-response, textarea[name="g-recaptcha-response"]');
+        if (rcResp && rcResp.value.trim().length > 0) continue;
+        const rcChecked = el.querySelector?.('.recaptcha-checkbox-checked, [aria-checked="true"]');
+        if (rcChecked) continue;
+
+        const hcResp = document.querySelector('textarea[name="h-captcha-response"]');
+        if (hcResp && hcResp.value.trim().length > 0) continue;
+
+        const cfResp = document.querySelector('input[name="cf-turnstile-response"]');
+        if (cfResp && cfResp.value.trim().length > 0) continue;
+
+        // Active, unsolved CAPTCHA detected — scroll it into view for user
+        try {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch {}
+        return true;
+      }
+    } catch {}
+  }
+  return false;
+}
+
 // ─── COMMAND: click_next_or_submit ────────────────────────────────────────────
 
 function clickNextOrSubmit(platform) {
   const p = platform || detectPlatform();
 
-  // Helper: click the first visible, enabled button matching selectors
+  // 1. Scroll page and containers down so review content & footer buttons are rendered
+  scrollModalDown();
+
+  // 2. Check for human verification (CAPTCHA)
+  if (detectCaptcha()) {
+    return {
+      captcha: true,
+      reason: 'Human verification (CAPTCHA) detected on page. Please complete verification in your browser tab.'
+    };
+  }
+
+  // Helper: click the first visible, enabled button matching selectors (using isVisible instead of offsetParent)
   function tryClick(selList) {
     for (const s of selList) {
-      const btn = document.querySelector(s);
-      if (btn && btn.offsetParent !== null && !btn.disabled) {
-        btn.scrollIntoView({ behavior: 'instant', block: 'center' });
-        btn.click();
-        return btn;
-      }
+      try {
+        const els = document.querySelectorAll(s);
+        for (const btn of els) {
+          if (isVisible(btn) && !btn.disabled) {
+            safeClick(btn);
+            return btn;
+          }
+        }
+      } catch {}
     }
     return null;
   }
 
-  // 1. Submit selectors (checked first)
+  // 3. Submit selectors (checked first)
   const submitSels = [
     // Indeed
     'button[data-tn-element="submit-apply-button"]',
-    'button[data-tn-element*="submit"]',
+    'button[data-tn-element*="submit" i]',
+    'button[data-testid="submit-apply-button"]',
+    'button[data-testid*="submit" i]',
     'button[aria-label*="Submit application" i]',
-    'button[aria-label*="submit your application" i]',
+    'button[aria-label*="Submit your application" i]',
+    'button[aria-label*="Submit" i]',
     '.ia-BasePage-footer button[type="submit"]',
+    '.ia-BasePage-footer button.ia-BasePage-button',
+    '.ia-BasePage-footer button',
+    'div[class*="SubmitButton"] button',
+    'button[class*="SubmitButton"]',
+    'button[class*="ia-Submit"]',
+    '#review-page button[type="submit"]',
+    '#review-page button',
     // LinkedIn
     'button[aria-label*="Submit application" i]',
     // Generic
@@ -702,26 +862,36 @@ function clickNextOrSubmit(platform) {
   ];
   if (tryClick(submitSels)) return { submitted: true };
 
-  // 2. Text-based submit search
-  for (const btn of document.querySelectorAll('button:not([disabled]), input[type="submit"]:not([disabled])')) {
-    if (btn.offsetParent === null) continue;
+  // 4. Text-based submit search
+  for (const btn of document.querySelectorAll('button:not([disabled]), input[type="submit"]:not([disabled]), a[role="button"]:not([disabled])')) {
+    if (!isVisible(btn)) continue;
     const txt = (btn.innerText || btn.value || btn.getAttribute('aria-label') || '').trim().toLowerCase();
-    if (txt === 'submit' || txt === 'submit application' || txt === 'submit your application' ||
-        txt === 'send application' || txt === 'apply' || txt === 'confirm application') {
-      btn.scrollIntoView({ behavior: 'instant', block: 'center' });
-      btn.click();
+    if (
+      txt === 'submit' ||
+      txt === 'submit application' ||
+      txt === 'submit your application' ||
+      txt === 'submit application now' ||
+      txt === 'send application' ||
+      txt === 'confirm application' ||
+      txt === 'review and submit'
+    ) {
+      safeClick(btn);
       return { submitted: true };
     }
   }
 
-  // 3. Next / Continue selectors
+  // 5. Next / Continue selectors
   const nextSels = [
     // Indeed
     'button[data-tn-element="continue-apply-button"]',
-    'button[data-tn-element*="continue"]',
-    'button[data-tn-element*="next"]',
+    'button[data-tn-element*="continue" i]',
+    'button[data-tn-element*="next" i]',
+    'button[data-testid*="continue" i]',
+    'button[data-testid*="next" i]',
     'button[aria-label*="Continue to next step" i]',
     'button[aria-label*="continue" i]:not([disabled])',
+    'button[aria-label*="Review your application" i]',
+    '.ia-BasePage-footer button',
     // LinkedIn
     'button[aria-label*="Continue to next step" i]',
     'button[aria-label*="Review your application" i]',
@@ -734,14 +904,21 @@ function clickNextOrSubmit(platform) {
   ];
   if (tryClick(nextSels)) return { advanced: true };
 
-  // 4. Text-based next/continue search
-  for (const btn of document.querySelectorAll('button:not([disabled])')) {
-    if (btn.offsetParent === null) continue;
+  // 6. Text-based next/continue search
+  for (const btn of document.querySelectorAll('button:not([disabled]), a[role="button"]:not([disabled])')) {
+    if (!isVisible(btn)) continue;
     const txt = (btn.innerText || btn.value || btn.getAttribute('aria-label') || '').trim().toLowerCase();
-    if (txt === 'continue' || txt === 'next' || txt === 'next step' || txt === 'review' ||
-        txt === 'review application' || txt === 'proceed' || txt === 'save and continue') {
-      btn.scrollIntoView({ behavior: 'instant', block: 'center' });
-      btn.click();
+    if (
+      txt === 'continue' ||
+      txt === 'next' ||
+      txt === 'next step' ||
+      txt === 'review' ||
+      txt === 'review application' ||
+      txt === 'review your application' ||
+      txt === 'proceed' ||
+      txt === 'save and continue'
+    ) {
+      safeClick(btn);
       return { advanced: true };
     }
   }
@@ -763,19 +940,23 @@ function dismissModal() {
   ];
 
   for (const s of closeSelectors) {
-    const btn = document.querySelector(s);
-    if (btn && btn.offsetParent !== null) {
-      btn.click();
-      setTimeout(() => {
-        const discard = findOne([
-          'button[data-control-name*="discard" i]',
-          'button[aria-label*="Discard" i]',
-          'button[class*="discard" i]',
-        ]);
-        if (discard) discard.click();
-      }, 400);
-      return { closed: true };
-    }
+    try {
+      const els = document.querySelectorAll(s);
+      for (const btn of els) {
+        if (isVisible(btn)) {
+          btn.click();
+          setTimeout(() => {
+            const discard = findOne([
+              'button[data-control-name*="discard" i]',
+              'button[aria-label*="Discard" i]',
+              'button[class*="discard" i]',
+            ]);
+            if (discard) discard.click();
+          }, 400);
+          return { closed: true };
+        }
+      }
+    } catch {}
   }
   return { closed: false };
 }
@@ -798,6 +979,9 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
       case 'check_modal_open':     return checkModalOpen(req.platform);
       case 'fill_form':            return fillForm(req.profile, req.savedAnswers, req.platform);
       case 'click_next_or_submit': return clickNextOrSubmit(req.platform);
+      case 'scroll_down':          return { ok: true, scrolled: scrollModalDown() };
+      case 'detect_captcha':       return { captcha: detectCaptcha() };
+      case 'show_captcha_alert':   return showCaptchaAlert(req.jobTitle);
       case 'dismiss_modal':        return dismissModal();
       default:                     return { error: 'Unknown action' };
     }
@@ -812,6 +996,28 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
 });
 
 // ─── Persistent In-Page Dock & Live HUD ───────────────────────────────────────
+
+function showCaptchaAlert(jobTitle) {
+  scrollModalDown();
+  detectCaptcha(); // will scroll visible captcha into view
+  const dock = document.getElementById('ja-dock');
+  if (dock) {
+    dock.style.borderColor = 'rgba(245, 158, 11, 0.9)';
+    dock.style.boxShadow = '0 0 25px rgba(245, 158, 11, 0.6)';
+    const status = document.getElementById('ja-dock-status');
+    if (status) {
+      status.textContent = 'Solve CAPTCHA then click 👉';
+      status.style.color = '#f59e0b';
+    }
+    const resumeBtn = document.getElementById('ja-dock-resume');
+    if (resumeBtn) resumeBtn.style.display = '';
+    const apBtn = document.getElementById('ja-dock-ap');
+    if (apBtn) apBtn.style.display = 'none';
+    const stopBtn = document.getElementById('ja-dock-stop');
+    if (stopBtn) stopBtn.style.display = 'none';
+  }
+  return { ok: true };
+}
 
 function mountDock() {
   if (document.getElementById('ja-dock')) return;
@@ -851,6 +1057,12 @@ function mountDock() {
       padding: 5px 13px; font-size: 11px; font-weight: 700;
       cursor: pointer; white-space: nowrap; box-shadow: 0 2px 8px rgba(16,185,129,0.4);
     ">🚀 Auto-Pilot</button>
+    <button id="ja-dock-resume" style="
+      display:none; background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #fff; border: none; border-radius: 999px;
+      padding: 5px 13px; font-size: 11px; font-weight: 700;
+      cursor: pointer; white-space: nowrap; box-shadow: 0 2px 8px rgba(245,158,11,0.4);
+    ">👉 Submit & Resume</button>
     <button id="ja-dock-stop" style="
       display:none; background: #ef4444; color: #fff;
       border: none; border-radius: 999px; padding: 5px 13px;
@@ -910,6 +1122,12 @@ function mountDock() {
     }
   });
 
+  document.getElementById('ja-dock-resume')?.addEventListener('click', () => {
+    const resumeBtn = document.getElementById('ja-dock-resume');
+    if (resumeBtn) resumeBtn.textContent = '⏳ Submitting...';
+    chrome.runtime.sendMessage({ type: 'RESUME_AUTOPILOT' });
+  });
+
   document.getElementById('ja-dock-stop')?.addEventListener('click', () => {
     chrome.runtime.sendMessage({ type: 'STOP_AUTOPILOT' });
   });
@@ -932,22 +1150,46 @@ function mountDock() {
 
 function updateDockFromState(st) {
   if (!st) return;
-  const apBtn   = document.getElementById('ja-dock-ap');
-  const stopBtn = document.getElementById('ja-dock-stop');
-  const status  = document.getElementById('ja-dock-status');
-  const pulse   = document.getElementById('ja-dock-pulse');
-  const stats   = document.getElementById('ja-dock-stats');
-  const dbBtn   = document.getElementById('ja-dock-db');
+  const apBtn     = document.getElementById('ja-dock-ap');
+  const resumeBtn = document.getElementById('ja-dock-resume');
+  const stopBtn   = document.getElementById('ja-dock-stop');
+  const status    = document.getElementById('ja-dock-status');
+  const pulse     = document.getElementById('ja-dock-pulse');
+  const stats     = document.getElementById('ja-dock-stats');
+  const dbBtn     = document.getElementById('ja-dock-db');
+  const dock      = document.getElementById('ja-dock');
 
   if (!apBtn || !stopBtn || !status) return;
 
   const running = !!st.running;
-  apBtn.style.display   = running ? 'none' : '';
-  stopBtn.style.display = running ? '' : 'none';
-  if (pulse) pulse.style.display = running ? 'inline-block' : 'none';
+  const isCaptcha = st.phase === 'paused_captcha';
 
-  status.textContent = (st.statusMsg || 'Ready').slice(0, 35);
-  status.style.color = running ? '#38bdf8' : '#94a3b8';
+  if (isCaptcha) {
+    apBtn.style.display = 'none';
+    stopBtn.style.display = 'none';
+    if (resumeBtn) {
+      resumeBtn.style.display = '';
+      resumeBtn.textContent = '👉 Submit & Resume';
+    }
+    if (pulse) pulse.style.display = 'none';
+    status.textContent = 'Solve CAPTCHA then click 👉';
+    status.style.color = '#f59e0b';
+    if (dock) {
+      dock.style.borderColor = 'rgba(245, 158, 11, 0.9)';
+      dock.style.boxShadow = '0 10px 30px rgba(0,0,0,0.7), 0 0 20px rgba(245,158,11,0.4)';
+    }
+  } else {
+    if (resumeBtn) resumeBtn.style.display = 'none';
+    apBtn.style.display   = running ? 'none' : '';
+    stopBtn.style.display = running ? '' : 'none';
+    if (pulse) pulse.style.display = running ? 'inline-block' : 'none';
+    status.textContent = (st.statusMsg || 'Ready').slice(0, 35);
+    status.style.color = running ? '#38bdf8' : '#94a3b8';
+    if (dock) {
+      dock.style.borderColor = 'rgba(56, 189, 248, 0.5)';
+      dock.style.boxShadow = '0 10px 30px rgba(0,0,0,0.7), 0 0 20px rgba(56,189,248,0.2)';
+    }
+  }
 
   const applied = st.appliedJobs?.length || 0;
   const pending = st.pendingJobs?.length || 0;
