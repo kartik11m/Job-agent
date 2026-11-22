@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 
 revision = "0004"
-down_revision = "0003"
+down_revision = "0003_job_discovery_schema"
 branch_labels = None
 depends_on = None
 
