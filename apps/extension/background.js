@@ -289,8 +289,22 @@ async function doWaitDetail(state) {
 
 // PHASE: apply – click Apply / Easy Apply
 async function doApply(state) {
-  const result = await cmd(state.tabId, 'click_apply_btn', { platform: state.platform });
-  console.log('[AP] click_apply_btn result:', result);
+  // Retry loop: give Indeed up to 4 attempts (4 seconds) to render the Apply button in the pane
+  let result = null;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    result = await cmd(state.tabId, 'click_apply_btn', { platform: state.platform });
+    console.log(`[AP] click_apply_btn attempt ${attempt}:`, result);
+    if (result && result.clicked) {
+      break;
+    }
+    if (result && (result.alreadyApplied || result.external)) {
+      break;
+    }
+    if (attempt < 4) {
+      await setState({ statusMsg: `🔍 Looking for Apply button (attempt ${attempt}/4)...` });
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
 
   if (!result || result.error) {
     console.log('[AP] apply error — skipping:', result?.error);
