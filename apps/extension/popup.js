@@ -67,16 +67,12 @@ async function scanActiveTab() {
     chrome.tabs.sendMessage(tab.id, { action: "extract_job" }, (response) => {
       if (chrome.runtime.lastError || !response) {
         document.getElementById("jobTitle").innerText = tab.title?.slice(0, 45) || "Active Tab";
-        document.getElementById("companyName").innerText = "Ready to inspect or autofill";
+        document.getElementById("companyName").innerText = "Ready to autofill or run Auto-Pilot";
         return;
       }
       currentTabJob = response;
-      if (response.title) {
-        document.getElementById("jobTitle").innerText = response.title.slice(0, 50);
-      }
-      if (response.company) {
-        document.getElementById("companyName").innerText = response.company;
-      }
+      document.getElementById("jobTitle").innerText = (response.title || tab.title || "Active Job Page").slice(0, 50);
+      document.getElementById("companyName").innerText = response.company || "Ready to inspect or autofill";
     });
   } catch {
     // Ignore script injection timing

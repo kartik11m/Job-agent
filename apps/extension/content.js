@@ -33,12 +33,25 @@ function extractJobDetails() {
     const descEl = document.querySelector(".section-wrapper, .posting-page");
     if (descEl) description = descEl.innerText.slice(0, 3000);
   } else if (host.includes("linkedin.com")) {
-    const heading = document.querySelector(".job-details-jobs-unified-top-card__job-title, h1.top-card-layout__title");
+    const heading = document.querySelector(
+      ".job-details-jobs-unified-top-card__job-title, .jobs-unified-top-card__job-title, h1.top-card-layout__title, h1.t-24, h2.t-24, .jobs-details__main-content h1, h1"
+    );
     if (heading) title = heading.innerText.trim();
-    const compEl = document.querySelector(".job-details-jobs-unified-top-card__company-name, .topcard__org-name-link");
+    const compEl = document.querySelector(
+      ".job-details-jobs-unified-top-card__company-name, .jobs-unified-top-card__company-name, .jobs-unified-top-card__subtitle-primary-grouping a, .topcard__org-name-link, .job-details-jobs-unified-top-card__primary-description-container a, .job-details-jobs-unified-top-card__subtitle-primary-grouping"
+    );
     if (compEl) company = compEl.innerText.trim();
-    const descEl = document.querySelector("#job-details, .show-more-less-html__markup");
+    const descEl = document.querySelector("#job-details, .show-more-less-html__markup, .jobs-description__content");
     if (descEl) description = descEl.innerText.slice(0, 3000);
+
+    if (!company && document.title.includes("-")) {
+      const parts = document.title.split("-");
+      if (parts.length >= 2) {
+        if (!title) title = parts[0].trim();
+        company = parts[1].replace(/\|.*$/, "").trim();
+      }
+    }
+    if (!company) company = "LinkedIn Job Target";
   } else if (host.includes("naukri.com")) {
     const heading = document.querySelector("h1.styles_jd-header-title__rZwM1, .jd-header-title");
     if (heading) title = heading.innerText.trim();
@@ -523,3 +536,102 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   return true;
 });
+
+// ── Persistent In-Page Dock (Never Closes When Minimizing or Switching Tabs) ─
+function mountPersistentDock() {
+  if (document.getElementById("job-agent-persistent-dock")) return;
+
+  const dock = document.createElement("div");
+  dock.id = "job-agent-persistent-dock";
+  dock.style.cssText = `
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 999999;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    border-radius: 999px;
+    padding: 7px 16px 7px 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 16px rgba(56, 189, 248, 0.25);
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 12px;
+    backdrop-filter: blur(12px);
+    transition: transform 0.2s ease, opacity 0.2s ease;
+  `;
+
+  dock.innerHTML = `
+    <span style="font-weight: 800; color: #38bdf8; display: flex; align-items: center; gap: 4px; cursor: default; user-select: none;">
+      ⚡ Job Agent
+    </span>
+    <button id="ja-dock-autopilot" style="
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.4);
+    ">
+      🚀 Start Auto-Pilot
+    </button>
+    <button id="ja-dock-autofill" style="
+      background: rgba(255, 255, 255, 0.1);
+      color: #cbd5e1;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    ">
+      🪄 Autofill
+    </button>
+  `;
+
+  document.body.appendChild(dock);
+
+  document.getElementById("ja-dock-autopilot")?.addEventListener("click", async () => {
+    const btn = document.getElementById("ja-dock-autopilot");
+    btn.innerText = "⏳ Loading...";
+    dock.style.display = "none"; // Hide pill while HUD takes over
+    try {
+      const res = await fetch("http://localhost:8000/api/v1/profile");
+      const profile = await res.json();
+      runBatchAutoPilot(profile);
+    } catch {
+      alert("Job Agent backend is running on http://localhost:8000. Please ensure containers are up.");
+      btn.innerText = "🚀 Start Auto-Pilot";
+      dock.style.display = "flex";
+    }
+  });
+
+  document.getElementById("ja-dock-autofill")?.addEventListener("click", async () => {
+    const btn = document.getElementById("ja-dock-autofill");
+    btn.innerText = "Filling...";
+    try {
+      const res = await fetch("http://localhost:8000/api/v1/profile");
+      const profile = await res.json();
+      const r = autofillProfileForm(profile);
+      btn.innerText = `✓ ${r.fieldsFilled} filled`;
+      setTimeout(() => (btn.innerText = "🪄 Autofill"), 3000);
+    } catch {
+      alert("Job Agent backend is running on http://localhost:8000. Please ensure containers are up.");
+      btn.innerText = "🪄 Autofill";
+    }
+  });
+}
+
+// Automatically mount dock on target platforms after page loads
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => setTimeout(mountPersistentDock, 1500));
+} else {
+  setTimeout(mountPersistentDock, 1500);
+}

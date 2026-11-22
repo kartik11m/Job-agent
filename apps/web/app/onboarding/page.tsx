@@ -622,14 +622,43 @@ export default function OnboardingPage() {
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Start Date</label>
+                  <label>Start Date *</label>
                   <input
                     type="date"
+                    required
                     value={expForm.start_date}
                     onChange={(e) =>
                       setExpForm({ ...expForm, start_date: e.target.value })
                     }
                   />
+                </div>
+                <div className="form-group">
+                  <label>End Date</label>
+                  <input
+                    type="date"
+                    disabled={expForm.is_current}
+                    value={expForm.end_date || ""}
+                    onChange={(e) =>
+                      setExpForm({ ...expForm, end_date: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="form-group full-width" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: -4 }}>
+                  <input
+                    type="checkbox"
+                    id="is_current_exp"
+                    checked={expForm.is_current}
+                    onChange={(e) =>
+                      setExpForm({
+                        ...expForm,
+                        is_current: e.target.checked,
+                        end_date: e.target.checked ? undefined : (expForm.end_date || new Date().toISOString().split("T")[0]),
+                      })
+                    }
+                  />
+                  <label htmlFor="is_current_exp" style={{ margin: 0, cursor: "pointer", fontWeight: 500, color: "var(--foreground)" }}>
+                    I currently work here (Present)
+                  </label>
                 </div>
                 <div className="form-group full-width">
                   <label>Description & Key Achievements</label>
