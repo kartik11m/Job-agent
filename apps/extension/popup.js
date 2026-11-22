@@ -1,12 +1,14 @@
 /**
- * Job Agent Companion — Popup Controller v2.2
- * Instant 0ms load, non-blocking UI, resilient tab detection
+ * Job Agent Companion — Popup Controller v2.3
+ * Instant 0ms load, non-blocking UI, resilient tab detection across windows
  */
 
 const DEFAULT_PROFILE = {
   full_name: "Kartik Sharma",
   email: "kartik.dev@example.com"
 };
+
+let _detectedTab = null;
 
 async function getProfile() {
   try {
@@ -76,10 +78,57 @@ function renderState(state) {
   }
 }
 
-async function detectActiveTab() {
+/**
+ * Resilient tab detection:
+ * Popups in Chrome can return empty arrays for currentWindow: true because the popup
+ * window has focus. We query lastFocusedWindow first, then currentWindow, then any active tab.
+ */
+async function getTargetTab() {
+  if (_detectedTab?.id && _detectedTab?.url) {
+    try {
+      const t = await chrome.tabs.get(_detectedTab.id);
+      if (t && t.url) return t;
+    } catch {}
+  }
+
+  // 1. lastFocusedWindow (most accurate when popup steals focus)
+  try {
+    const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tabs && tabs.length > 0 && tabs[0]?.id) {
+      _detectedTab = tabs[0];
+      return tabs[0];
+    }
+  } catch {}
+
+  // 2. currentWindow
   try {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    const tab = tabs[0];
+    if (tabs && tabs.length > 0 && tabs[0]?.id) {
+      _detectedTab = tabs[0];
+      return tabs[0];
+    }
+  } catch {}
+
+  // 3. Any active tab across all windows (prefer http/https)
+  try {
+    const tabs = await chrome.tabs.query({ active: true });
+    const webTab = tabs?.find(t => t.url && (t.url.startsWith('http://') || t.url.startsWith('https://')));
+    if (webTab) {
+      _detectedTab = webTab;
+      return webTab;
+    }
+    if (tabs && tabs[0]?.id) {
+      _detectedTab = tabs[0];
+      return tabs[0];
+    }
+  } catch {}
+
+  return null;
+}
+
+async function detectActiveTab() {
+  try {
+    const tab = await getTargetTab();
     const platEl = document.getElementById('activePlatform');
     if (!platEl) return tab;
 
@@ -147,19 +196,44 @@ async function init() {
 // ── Buttons ───────────────────────────────────────────────────────────────────
 
 document.getElementById('btnStart')?.addEventListener('click', async () => {
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  const tab = tabs[0];
-  if (!tab || !tab.id) return;
+  const btn = document.getElementById('btnStart');
+  const stopBtn = document.getElementById('btnStop');
+  const statusEl = document.getElementById('apStatus');
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Starting...';
+  }
+  if (statusEl) {
+    statusEl.textContent = '🚀 Locating active job page...';
+    statusEl.style.color = '#38bdf8';
+  }
+
+  const tab = await getTargetTab();
+  if (!tab || !tab.id) {
+    if (statusEl) {
+      statusEl.textContent = '⚠️ Could not detect job tab. Click your job search page and reopen extension.';
+      statusEl.style.color = '#f59e0b';
+    }
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🚀 Start Auto-Pilot on This Page';
+    }
+    return;
+  }
 
   const url = (tab.url || '').toLowerCase();
   const jobSites = ['indeed.', 'linkedin.com', 'naukri.com', 'internshala.com', 'greenhouse.io', 'lever.co'];
   const isJob = jobSites.some(s => url.includes(s));
 
   if (!isJob) {
-    const statusEl = document.getElementById('apStatus');
     if (statusEl) {
       statusEl.textContent = '⚠️ Open an Indeed or LinkedIn jobs page first!';
       statusEl.style.color = '#f59e0b';
+    }
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🚀 Start Auto-Pilot on This Page';
     }
     return;
   }
@@ -169,13 +243,9 @@ document.getElementById('btnStart')?.addEventListener('click', async () => {
   else if (url.includes('naukri.com'))   platform = 'naukri';
   else if (url.includes('internshala.')) platform = 'internshala';
 
-  const btn = document.getElementById('btnStart');
-  const stopBtn = document.getElementById('btnStop');
-  const statusEl = document.getElementById('apStatus');
-
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = '⏳ Starting...';
+  if (statusEl) {
+    statusEl.textContent = `🚀 Launching Auto-Pilot on ${platform}...`;
+    statusEl.style.color = '#38bdf8';
   }
 
   try {
@@ -203,7 +273,7 @@ document.getElementById('btnStart')?.addEventListener('click', async () => {
       }
       if (stopBtn) stopBtn.style.display = '';
       if (statusEl) {
-        statusEl.textContent = '🚀 Scanning job listings on page...';
+        statusEl.textContent = '🔍 Auto-Pilot active — scanning job cards...';
         statusEl.style.color = '#10b981';
       }
     }
@@ -230,8 +300,7 @@ document.getElementById('btnDashboard')?.addEventListener('click', () => {
 });
 
 document.getElementById('btnAutofill')?.addEventListener('click', async () => {
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  const tab = tabs[0];
+  const tab = await getTargetTab();
   if (!tab || !tab.id) return;
 
   const btn = document.getElementById('btnAutofill');
@@ -247,7 +316,14 @@ document.getElementById('btnAutofill')?.addEventListener('click', async () => {
   setTimeout(() => { if (btn) btn.textContent = '🪄 Autofill'; }, 2500);
 });
 
-// Periodic refresh while popup is open
+// Real-time state push listener
+chrome.runtime.onMessage.addListener(msg => {
+  if (msg?.type === 'AP_STATE' && msg.state) {
+    renderState(msg.state);
+  }
+});
+
+// Periodic fallback refresh while popup is open
 setInterval(async () => {
   const state = await getState();
   renderState(state);

@@ -59,13 +59,21 @@ function scanJobs(platform) {
   if (p === 'indeed') {
     // 1. Search results page: match all Indeed card variants across countries & layouts
     const cardSelectors = [
-      '.job_seen_beacon',
-      '[data-testid="slider_item"]',
-      '.resultContent',
-      '.cardOutline',
-      'div[class*="jobsearch-SerpJobCard"]',
       'li:has([data-jk])',
       'div:has(> [data-jk])',
+      '.job_seen_beacon',
+      '[data-testid="slider_item"]',
+      '.cardOutline',
+      'div[class*="cardOutline"]',
+      '.jobsearch-ResultsList > li',
+      '.mosaic-provider-jobcards ul li',
+      '.resultContent',
+      'div[class*="jobsearch-SerpJobCard"]',
+      '[data-testid*="job-card" i]',
+      '[data-testid*="jobCard" i]',
+      '[data-jk]',
+      'a[data-jk]',
+      'a[href*="jk="]',
     ];
 
     let cards = [];
@@ -83,23 +91,34 @@ function scanJobs(platform) {
     }
 
     if (cards.length > 0) {
-      return {
-        jobs: cards.slice(0, 30).map((el, i) => {
-          const link = el.querySelector('a[data-jk], h2 a, a[id^="job_"], a') || (el.tagName === 'A' ? el : null);
-          const jk = el.dataset?.jk || link?.dataset?.jk || link?.href?.match(/jk=([a-f0-9]+)/)?.[1] || `indeed_${i}`;
-          const title = (
-            el.querySelector('[data-testid="jobTitle"] span, .jcs-JobTitle span, h2 a span, .jobTitle span, [class*="jobTitle"], h2')?.innerText ||
-            link?.innerText ||
-            `Job Listing ${i + 1}`
-          ).trim();
-          const company = (
-            el.querySelector('[data-testid="company-name"], .companyName, [class*="companyName"], span.company')?.innerText ||
-            ''
-          ).trim();
+      const seen = new Set();
+      const jobList = [];
 
-          return { index: i, id: jk, title, company, url: link?.href || location.href };
-        })
-      };
+      for (let i = 0; i < cards.length; i++) {
+        const el = cards[i];
+        const link = el.querySelector('a[data-jk], h2 a, a[id^="job_"], a[id^="sj_"], a[href*="jk="], a') || (el.tagName === 'A' ? el : null);
+        const jk = el.dataset?.jk || link?.dataset?.jk || el.getAttribute?.('data-jk') || link?.href?.match(/jk=([a-f0-9]+)/)?.[1] || `indeed_${i}`;
+        if (seen.has(jk)) continue;
+        seen.add(jk);
+
+        const title = (
+          el.querySelector('[data-testid="jobTitle"] span, .jcs-JobTitle span, h2 a span, .jobTitle span, [class*="jobTitle"], h2')?.innerText ||
+          link?.innerText ||
+          `Job Listing ${jobList.length + 1}`
+        ).trim();
+
+        const company = (
+          el.querySelector('[data-testid="company-name"], .companyName, [class*="companyName"], span.company')?.innerText ||
+          ''
+        ).trim();
+
+        jobList.push({ index: jobList.length, id: jk, title, company, url: link?.href || location.href });
+        if (jobList.length >= 35) break;
+      }
+
+      if (jobList.length > 0) {
+        return { jobs: jobList };
+      }
     }
 
     // 2. Single job detail page fallback (e.g. /viewjob?jk=...)
@@ -182,12 +201,18 @@ function clickJobCard(index, jobId, platform) {
   const p = platform || detectPlatform();
 
   if (p === 'indeed') {
-    const cards = $$('.job_seen_beacon, [data-testid="slider_item"], .resultContent, .cardOutline, [data-jk]');
-    const card = cards[index];
-    if (!card) return { clicked: false };
+    let target = null;
+    if (jobId && !jobId.startsWith('indeed_')) {
+      target = document.querySelector(`[data-jk="${jobId}"] a, a[data-jk="${jobId}"], a[href*="${jobId}"]`);
+    }
+    if (!target) {
+      const cards = $$('.job_seen_beacon, [data-testid="slider_item"], .resultContent, .cardOutline, [data-jk], li:has([data-jk])');
+      target = cards[index];
+    }
+    if (!target) return { clicked: false };
 
     // Prevent Indeed from opening new tabs
-    const link = card.querySelector(`a[data-jk="${jobId}"], a[data-jk], h2 a, a`) || card;
+    const link = target.querySelector(`a[data-jk], h2 a, a`) || target;
     if (link.getAttribute && link.getAttribute('target') === '_blank') {
       link.removeAttribute('target');
     }
@@ -385,6 +410,20 @@ function clickApplyBtn(platform) {
         } catch {}
       }
 
+      btn.scrollIntoView({ behavior: 'instant', block: 'center' });
+      btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      btn.dispatchEvent(new MouseEvent('mouseup',   { bubbles: true, cancelable: true }));
+      btn.click();
+      return { clicked: true, btnText: btn.innerText?.trim() };
+    }
+  }
+
+  // Fallback: search all visible buttons by text content
+  const allButtons = Array.from(document.querySelectorAll('button, a[role="button"]'));
+  for (const btn of allButtons) {
+    if (btn.offsetParent === null || btn.disabled) continue;
+    const txt = (btn.innerText || btn.value || '').trim().toLowerCase();
+    if (txt === 'apply now' || txt === 'easily apply' || txt === 'easy apply' || txt.startsWith('apply now') || txt.startsWith('easily apply')) {
       btn.scrollIntoView({ behavior: 'instant', block: 'center' });
       btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
       btn.dispatchEvent(new MouseEvent('mouseup',   { bubbles: true, cancelable: true }));

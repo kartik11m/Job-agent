@@ -185,12 +185,23 @@ async function tick() {
 // PHASE: scan – list job cards on page
 async function doScan(state) {
   await setState({ statusMsg: '🔍 Scanning for job listings...' });
-  const result = await cmd(state.tabId, 'scan_jobs', { platform: state.platform });
+
+  let result = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    result = await cmd(state.tabId, 'scan_jobs', { platform: state.platform });
+    if (result && !result.error && result.jobs && result.jobs.length > 0) {
+      break;
+    }
+    if (attempt < 3) {
+      await setState({ statusMsg: `🔍 Scanning for job listings (attempt ${attempt}/3)...` });
+      await new Promise(r => setTimeout(r, 900));
+    }
+  }
 
   if (!result || result.error || !result.jobs?.length) {
     await setState({
       running: false,
-      statusMsg: `❌ No job cards detected. Ensure you are on a search results page (e.g. indeed.com/jobs?q=developer).`
+      statusMsg: `❌ No job cards detected on page. Ensure you are on a search results page (e.g. indeed.com/jobs?q=developer).`
     });
     return;
   }
