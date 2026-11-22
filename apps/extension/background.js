@@ -450,6 +450,51 @@ function updateBadge(count) {
 // ─── Message handler ──────────────────────────────────────────────────────────
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // ── START_AUTOPILOT: respond immediately, do work in detached async IIFE ──
+  // This prevents the popup's await sendMessage() from hanging when setState()
+  // triggers its own broadcasts back to the popup (creates a circular port wait).
+  if (msg.type === 'START_AUTOPILOT') {
+    const tabId = msg.tabId || sender?.tab?.id;
+    if (!tabId) {
+      sendResponse({ ok: false, error: 'Could not detect active tab.' });
+      return false;
+    }
+    // Respond IMMEDIATELY so popup never hangs
+    sendResponse({ ok: true });
+    // Do the actual state work in a detached async context
+    ;(async () => {
+      try {
+        await setState({
+          running: true,
+          tabId,
+          platform: msg.platform || 'indeed',
+          phase: 'scan',
+          appliedJobs: [],
+          pendingJobs: [],
+          skippedJobs: [],
+          currentJobIndex: 0,
+          jobQueue: [],
+          statusMsg: '🚀 Auto-Pilot starting...',
+          startedAt: new Date().toISOString(),
+        });
+        chrome.action.setBadgeText({ text: '' });
+        scheduleTick(300);
+      } catch (e) {
+        console.error('[AP] START_AUTOPILOT async error:', e);
+      }
+    })();
+    return false; // already responded synchronously
+  }
+
+  // ── STOP_AUTOPILOT: also respond immediately ──
+  if (msg.type === 'STOP_AUTOPILOT') {
+    if (_tickTimer) { clearTimeout(_tickTimer); _tickTimer = null; }
+    sendResponse({ ok: true });
+    setState({ running: false, statusMsg: '🛑 Stopped by user.' }).catch(() => {});
+    return false;
+  }
+
+  // ── All other messages: standard async handler ──
   const handle = async () => {
     switch (msg.type) {
 
@@ -469,37 +514,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case 'GET_STATE':
         return { state: await getState() };
-
-      case 'START_AUTOPILOT': {
-        const { platform } = msg;
-        const tabId = msg.tabId || sender?.tab?.id;
-        if (!tabId) {
-          return { ok: false, error: 'Could not detect active tab. Please click the Job Agent extension icon.' };
-        }
-        const profile = await getProfile();
-
-        await setState({
-          running: true,
-          tabId,
-          platform: platform || 'indeed',
-          phase: 'scan',
-          appliedJobs: [],
-          pendingJobs: [],
-          skippedJobs: [],
-          currentJobIndex: 0,
-          jobQueue: [],
-          statusMsg: '🚀 Starting Auto-Pilot...',
-          startedAt: new Date().toISOString(),
-        });
-        chrome.action.setBadgeText({ text: '' });
-        scheduleTick(300);
-        return { ok: true };
-      }
-
-      case 'STOP_AUTOPILOT':
-        if (_tickTimer) { clearTimeout(_tickTimer); _tickTimer = null; }
-        await setState({ running: false, statusMsg: '🛑 Stopped by user.' });
-        return { ok: true };
 
       case 'SAVE_ANSWERS': {
         const { jobId, answers, tabId } = msg;

@@ -22,9 +22,7 @@ async function getProfile() {
 async function getState() {
   try {
     const { apState } = await chrome.storage.local.get('apState');
-    if (apState) return apState;
-    const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
-    return resp?.state || { running: false, phase: 'idle' };
+    return apState || { running: false, phase: 'idle' };
   } catch {
     return { running: false, phase: 'idle' };
   }
@@ -248,50 +246,35 @@ document.getElementById('btnStart')?.addEventListener('click', async () => {
     statusEl.style.color = '#38bdf8';
   }
 
-  try {
-    const result = await chrome.runtime.sendMessage({
-      type: 'START_AUTOPILOT',
-      tabId: tab.id,
-      platform,
-    });
+  // Fire-and-forget: do NOT await this message.
+  // Awaiting causes a hang because background.js calls setState() which
+  // broadcasts AP_STATE back to this popup, creating a circular port wait.
+  // Instead, the setInterval polling and onMessage listener handle UI updates.
+  chrome.runtime.sendMessage({ type: 'START_AUTOPILOT', tabId: tab.id, platform })
+    .catch(() => {}); // ignore any port errors
 
-    if (result?.error) {
-      if (statusEl) {
-        statusEl.textContent = '❌ ' + result.error;
-        statusEl.style.color = '#ef4444';
-      }
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = '🚀 Start Auto-Pilot on This Page';
-      }
-    } else {
-      // Switched to running state
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = '🚀 Start Auto-Pilot on This Page';
-        btn.style.display = 'none';
-      }
-      if (stopBtn) stopBtn.style.display = '';
-      if (statusEl) {
-        statusEl.textContent = '🔍 Auto-Pilot active — scanning job cards...';
-        statusEl.style.color = '#10b981';
-      }
-    }
-  } catch (err) {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = '🚀 Start Auto-Pilot on This Page';
-    }
-    if (statusEl) {
-      statusEl.textContent = '❌ ' + String(err.message || err);
-      statusEl.style.color = '#ef4444';
-    }
+  // Update UI immediately — the polling loop will sync real state from storage
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '🚀 Start Auto-Pilot on This Page';
+    btn.style.display = 'none';
+  }
+  if (stopBtn) stopBtn.style.display = '';
+  if (statusEl) {
+    statusEl.textContent = '🔍 Auto-Pilot launched — scanning job cards...';
+    statusEl.style.color = '#10b981';
   }
 });
 
-document.getElementById('btnStop')?.addEventListener('click', async () => {
-  await chrome.runtime.sendMessage({ type: 'STOP_AUTOPILOT' });
-  renderState(await getState());
+document.getElementById('btnStop')?.addEventListener('click', () => {
+  chrome.runtime.sendMessage({ type: 'STOP_AUTOPILOT' }).catch(() => {});
+  // Optimistically update UI; polling loop will sync real state
+  const statusEl = document.getElementById('apStatus');
+  const startBtn = document.getElementById('btnStart');
+  const stopBtn  = document.getElementById('btnStop');
+  if (statusEl) { statusEl.textContent = '🛑 Stopping...'; statusEl.style.color = '#f59e0b'; }
+  if (startBtn) { startBtn.style.display = ''; startBtn.disabled = false; startBtn.textContent = '🚀 Start Auto-Pilot on This Page'; }
+  if (stopBtn)  stopBtn.style.display = 'none';
 });
 
 document.getElementById('btnDashboard')?.addEventListener('click', () => {
