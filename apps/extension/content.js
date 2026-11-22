@@ -301,6 +301,204 @@ async function triggerAutoApply(profile) {
   };
 }
 
+// ── Floating Live Status Overlay on Webpage ─────────────────────────────────
+function updateOnScreenBadge(msg, applied = 0, total = 0, active = true) {
+  let badge = document.getElementById("job-agent-autopilot-overlay");
+  if (!badge) {
+    badge = document.createElement("div");
+    badge.id = "job-agent-autopilot-overlay";
+    badge.style.position = "fixed";
+    badge.style.bottom = "24px";
+    badge.style.right = "24px";
+    badge.style.zIndex = "999999";
+    badge.style.background = "rgba(15, 23, 42, 0.95)";
+    badge.style.color = "#f8fafc";
+    badge.style.border = "1px solid rgba(56, 189, 248, 0.4)";
+    badge.style.borderRadius = "12px";
+    badge.style.padding = "14px 18px";
+    badge.style.boxShadow = "0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 0 15px rgba(56, 189, 248, 0.2)";
+    badge.style.fontFamily = "system-ui, -apple-system, sans-serif";
+    badge.style.fontSize = "13px";
+    badge.style.maxWidth = "320px";
+    badge.style.backdropFilter = "blur(12px)";
+    document.body.appendChild(badge);
+  }
+
+  if (!active) {
+    badge.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-weight:700; color:#38bdf8;">⚡ Job Agent</span>
+        <button id="ja-close-badge" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:16px;">✕</button>
+      </div>
+      <div style="margin-top:6px; color:#10b981; font-weight:600;">✓ Auto-Pilot Complete!</div>
+      <div style="font-size:11px; color:#94a3b8; margin-top:2px;">Submitted ${applied} applications.</div>
+    `;
+    document.getElementById("ja-close-badge")?.addEventListener("click", () => badge.remove());
+    return;
+  }
+
+  badge.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+      <span style="font-weight:700; color:#38bdf8; display:flex; align-items:center; gap:6px;">
+        <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#10b981; box-shadow:0 0 8px #10b981;"></span>
+        Auto-Pilot Running
+      </span>
+      <span style="background:rgba(56,189,248,0.15); color:#38bdf8; font-size:10px; font-weight:700; padding:2px 6px; border-radius:999px;">
+        ${applied}/${total} Applied
+      </span>
+    </div>
+    <div style="font-size:12px; color:#cbd5e1; margin-bottom:8px;">${msg}</div>
+    <button id="ja-stop-btn" style="width:100%; padding:6px; background:#ef4444; color:#fff; border:none; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">
+      🛑 Stop Auto-Pilot
+    </button>
+  `;
+
+  document.getElementById("ja-stop-btn")?.addEventListener("click", () => {
+    window.__JOB_AGENT_STOP = true;
+    updateOnScreenBadge("Stopping after current step...", applied, total, false);
+  });
+}
+
+// ── Complete Batch Auto-Pilot Engine ────────────────────────────────────────
+async function runBatchAutoPilot(profile) {
+  window.__JOB_AGENT_STOP = false;
+  const host = window.location.hostname;
+  let appliedCount = 0;
+
+  // ── 1. LinkedIn Batch Loop ────────────────────────────────────────────────
+  if (host.includes("linkedin.com")) {
+    const cardSelectors = [
+      ".jobs-search-results__list-item",
+      ".scaffold-layout__list-container li",
+      ".jobs-search-results-list li",
+      "[data-occludable-job-id]",
+    ];
+
+    let cards = [];
+    for (const sel of cardSelectors) {
+      const found = document.querySelectorAll(sel);
+      if (found.length > 0) {
+        cards = Array.from(found);
+        break;
+      }
+    }
+
+    if (cards.length === 0) {
+      updateOnScreenBadge("No job cards detected. Ensure you are on a LinkedIn Job Search page.", 0, 0, false);
+      return { total: 0, applied: 0 };
+    }
+
+    updateOnScreenBadge(`Found ${cards.length} jobs on page. Starting sequence...`, 0, cards.length, true);
+
+    for (let i = 0; i < cards.length; i++) {
+      if (window.__JOB_AGENT_STOP) break;
+
+      const card = cards[i];
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      updateOnScreenBadge(`Inspecting Job ${i + 1} of ${cards.length}...`, appliedCount, cards.length, true);
+
+      // Click card to open detail view
+      const clickTarget = card.querySelector("a.job-card-container__link, a.job-card-list__title, .job-card-container") || card;
+      clickTarget.click();
+      await new Promise((r) => setTimeout(r, 1800));
+
+      if (window.__JOB_AGENT_STOP) break;
+
+      // Check for Easy Apply button
+      const applyBtn = document.querySelector(".jobs-apply-button, button[aria-label*='Easy Apply' i]");
+      if (!applyBtn || applyBtn.disabled || applyBtn.innerText.includes("Applied")) {
+        updateOnScreenBadge(`Job ${i + 1}: Skipping (External apply or already submitted)`, appliedCount, cards.length, true);
+        await new Promise((r) => setTimeout(r, 800));
+        continue;
+      }
+
+      // Click Easy Apply
+      applyBtn.click();
+      await new Promise((r) => setTimeout(r, 1500));
+
+      // Multi-step modal loop
+      let step = 0;
+      let submitted = false;
+
+      while (step < 7 && !window.__JOB_AGENT_STOP) {
+        step++;
+        autofillProfileForm(profile);
+
+        // Check for common radio answers
+        const radioYes = document.querySelectorAll('input[type="radio"][value="Yes"], input[type="radio"][id*="yes" i]');
+        radioYes.forEach((r) => { if (!r.checked) r.click(); });
+
+        const submitBtn = document.querySelector('button[aria-label="Submit application" i]');
+        if (submitBtn) {
+          submitBtn.click();
+          submitted = true;
+          appliedCount++;
+          updateOnScreenBadge(`✓ Successfully submitted Job ${i + 1}!`, appliedCount, cards.length, true);
+          await new Promise((r) => setTimeout(r, 1500));
+          // Dismiss confirmation
+          const dismiss = document.querySelector('button[aria-label="Dismiss" i]');
+          if (dismiss) dismiss.click();
+          break;
+        }
+
+        const nextBtn = document.querySelector(
+          'button[aria-label="Continue to next step" i], button[aria-label="Review your application" i], footer button.artdeco-button--primary'
+        );
+
+        if (nextBtn && !nextBtn.disabled) {
+          nextBtn.click();
+          await new Promise((r) => setTimeout(r, 1200));
+        } else {
+          // If stuck on unanswerable question, close and continue
+          const closeBtn = document.querySelector('button[aria-label="Dismiss" i]');
+          if (closeBtn) {
+            closeBtn.click();
+            await new Promise((r) => setTimeout(r, 500));
+            // Confirm discard if prompt appears
+            const discardBtn = document.querySelector('button[data-control-name="discard_application_confirm_btn"]');
+            if (discardBtn) discardBtn.click();
+          }
+          break;
+        }
+      }
+
+      // Humanized jitter between jobs
+      const waitTime = 1500 + Math.floor(Math.random() * 1500);
+      await new Promise((r) => setTimeout(r, waitTime));
+    }
+
+    updateOnScreenBadge("Batch completed!", appliedCount, cards.length, false);
+    return { total: cards.length, applied: appliedCount };
+  }
+
+  // ── 2. Naukri / Indeed / Internshala Batch Loop ───────────────────────────
+  const genericJobCards = document.querySelectorAll(
+    ".srp-jobtuple-wrapper, .jobTuple, .job_seen_beacon, .internship_meta, article.job"
+  );
+
+  if (genericJobCards.length > 0) {
+    updateOnScreenBadge(`Found ${genericJobCards.length} listings. Executing...`, 0, genericJobCards.length, true);
+    for (let i = 0; i < genericJobCards.length; i++) {
+      if (window.__JOB_AGENT_STOP) break;
+      const card = genericJobCards[i];
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      card.click();
+      await new Promise((r) => setTimeout(r, 1500));
+      const res = await triggerAutoApply(profile);
+      if (res.clickedApply) appliedCount++;
+      updateOnScreenBadge(`Processed listing ${i + 1} of ${genericJobCards.length}...`, appliedCount, genericJobCards.length, true);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    updateOnScreenBadge("Batch complete!", appliedCount, genericJobCards.length, false);
+    return { total: genericJobCards.length, applied: appliedCount };
+  }
+
+  // Single page fallback
+  const single = await triggerAutoApply(profile);
+  updateOnScreenBadge("Page applied!", single.clickedApply ? 1 : 0, 1, false);
+  return { total: 1, applied: single.clickedApply ? 1 : 0 };
+}
+
 // Listen for messages from the popup
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "extract_job") {
@@ -314,6 +512,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse(result);
     });
     return true; // Keep message channel open for async response
+  } else if (request.action === "batch_autopilot") {
+    runBatchAutoPilot(request.profile).then((result) => {
+      sendResponse(result);
+    });
+    return true;
+  } else if (request.action === "stop_autopilot") {
+    window.__JOB_AGENT_STOP = true;
+    sendResponse({ stopped: true });
   }
   return true;
 });

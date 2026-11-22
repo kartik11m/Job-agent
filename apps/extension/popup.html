@@ -173,8 +173,11 @@
       </div>
     </div>
 
-    <button id="btnAutoApply" class="btn btn-primary" style="margin-bottom: 8px; background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%); color: #fff; font-size: 13px; padding: 10px;">
-      🚀 1-Click Auto-Apply
+    <button id="btnBatchAutoPilot" class="btn btn-primary" style="margin-bottom: 8px; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; font-size: 13px; padding: 11px; font-weight: 700; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);">
+      ⚡ START BATCH AUTO-PILOT (All Jobs)
+    </button>
+    <button id="btnAutoApply" class="btn btn-primary" style="margin-bottom: 8px; background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%); color: #fff; font-size: 12px; padding: 8px;">
+      🚀 1-Click Apply (Current Job Only)
     </button>
     <div class="actions-grid">
       <button id="btnAutofill" class="btn btn-secondary">
@@ -184,6 +187,16 @@
         ⚡ Check Match
       </button>
     </div>
+    
+    <!-- Auto-Pilot Progress Live Bar -->
+    <div id="batchProgressContainer" style="display: none; padding: 10px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 6px; margin-top: 10px; text-align: center;">
+      <div style="font-weight: 700; color: #10b981; font-size: 13px;" id="batchStatusText">🤖 Auto-Pilot Running...</div>
+      <div style="font-size: 11px; color: var(--muted); margin-top: 4px;" id="batchDetailsText">Processing job cards...</div>
+      <button id="btnStopAutoPilot" class="btn btn-secondary" style="margin-top: 8px; font-size: 11px; padding: 5px 8px; border-color: rgba(239, 68, 68, 0.4); color: #ef4444;">
+        🛑 Stop Auto-Pilot
+      </button>
+    </div>
+
     <div id="autofillFeedback" style="font-size: 11px; text-align: center; margin-top: 6px; color: var(--success); display: none;"></div>
   </div>
 

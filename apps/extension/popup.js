@@ -84,6 +84,45 @@ async function scanActiveTab() {
 }
 
 // Button Listeners
+document.getElementById("btnBatchAutoPilot")?.addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id) return;
+
+  const progressBox = document.getElementById("batchProgressContainer");
+  const details = document.getElementById("batchDetailsText");
+  const btn = document.getElementById("btnBatchAutoPilot");
+
+  progressBox.style.display = "block";
+  btn.style.opacity = "0.6";
+  btn.innerText = "⚡ Running in Tab...";
+
+  if (!cachedProfile) {
+    await loadCandidateProfile();
+  }
+
+  chrome.tabs.sendMessage(
+    tab.id,
+    { action: "batch_autopilot", profile: cachedProfile },
+    (res) => {
+      btn.style.opacity = "1";
+      btn.innerText = "⚡ START BATCH AUTO-PILOT (All Jobs)";
+      if (res) {
+        details.innerText = `Finished! Applied to ${res.applied} out of ${res.total} listings.`;
+      }
+    }
+  );
+});
+
+document.getElementById("btnStopAutoPilot")?.addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id) return;
+
+  chrome.tabs.sendMessage(tab.id, { action: "stop_autopilot" }, () => {
+    const details = document.getElementById("batchDetailsText");
+    details.innerText = "Auto-Pilot stopped.";
+  });
+});
+
 document.getElementById("btnAutoApply")?.addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.id) return;
