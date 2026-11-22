@@ -18,7 +18,11 @@
     "*://*.greenhouse.io/*",
     "*://*.lever.co/*",
     "*://*.linkedin.com/*",
-    "*://*.myworkdayjobs.com/*"
+    "*://*.myworkdayjobs.com/*",
+    "*://*.naukri.com/*",
+    "*://*.indeed.com/*",
+    "*://*.indeed.co.in/*",
+    "*://*.internshala.com/*"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -30,7 +34,11 @@
         "*://*.greenhouse.io/*",
         "*://*.lever.co/*",
         "*://*.linkedin.com/*",
-        "*://*.myworkdayjobs.com/*"
+        "*://*.myworkdayjobs.com/*",
+        "*://*.naukri.com/*",
+        "*://*.indeed.com/*",
+        "*://*.indeed.co.in/*",
+        "*://*.internshala.com/*"
       ],
       "js": [
         "content.js"

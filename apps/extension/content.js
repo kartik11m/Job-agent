@@ -39,6 +39,27 @@ function extractJobDetails() {
     if (compEl) company = compEl.innerText.trim();
     const descEl = document.querySelector("#job-details, .show-more-less-html__markup");
     if (descEl) description = descEl.innerText.slice(0, 3000);
+  } else if (host.includes("naukri.com")) {
+    const heading = document.querySelector("h1.styles_jd-header-title__rZwM1, .jd-header-title");
+    if (heading) title = heading.innerText.trim();
+    const compEl = document.querySelector("a.styles_jd-header-comp-name__MvqAI, .jd-header-comp-name");
+    if (compEl) company = compEl.innerText.trim();
+    const descEl = document.querySelector(".styles_job-desc-container__yE_4b, .dang-inner-html");
+    if (descEl) description = descEl.innerText.slice(0, 3000);
+  } else if (host.includes("indeed.")) {
+    const heading = document.querySelector("h1.jobsearch-JobInfoHeader-title, h1");
+    if (heading) title = heading.innerText.trim();
+    const compEl = document.querySelector('[data-testid="inlineHeader-companyName"] a, .jobsearch-JobInfoHeader-companyName');
+    if (compEl) company = compEl.innerText.trim();
+    const descEl = document.querySelector("#jobDescriptionText");
+    if (descEl) description = descEl.innerText.slice(0, 3000);
+  } else if (host.includes("internshala.com")) {
+    const heading = document.querySelector(".profile_on_detail_page, .heading_4_5");
+    if (heading) title = heading.innerText.trim();
+    const compEl = document.querySelector(".company_name a, .company_name");
+    if (compEl) company = compEl.innerText.trim();
+    const descEl = document.querySelector(".text-container, .internship_details");
+    if (descEl) description = descEl.innerText.slice(0, 3000);
   } else {
     // Generic fallback
     const h1 = document.querySelector("h1");
@@ -178,7 +199,106 @@ function autofillProfileForm(profile) {
     fieldsFilled++;
   }
 
+  // Notice Period (Naukri / Internshala / Custom ATS)
+  const noticeInput = findInput([
+    'input[name*="notice" i]',
+    'input[id*="notice" i]',
+    'input[placeholder*="notice" i]',
+  ]);
+  const noticePeriod = profile.notice_period_days !== undefined ? String(profile.notice_period_days) : "15";
+  if (noticeInput) {
+    setInputValue(noticeInput, noticePeriod);
+    fieldsFilled++;
+  }
+
+  // Years of Experience
+  const expInput = findInput([
+    'input[name*="experience" i]',
+    'input[id*="experience" i]',
+    'input[aria-label*="experience" i]',
+  ]);
+  if (expInput) {
+    setInputValue(expInput, "3");
+    fieldsFilled++;
+  }
+
+  // Internshala / General Cover Letter / Why should we hire you?
+  const coverLetterInput = findInput([
+    'textarea[name*="cover" i]',
+    'textarea[id*="cover" i]',
+    'textarea[placeholder*="why should" i]',
+    'textarea[name*="why" i]',
+    'textarea[id*="why" i]',
+  ]);
+  if (coverLetterInput && !coverLetterInput.value) {
+    const pitch = `Hi, I am an experienced software engineer skilled in Full-Stack development. I have hands-on experience building scalable applications, working with modern web frameworks, and delivering high quality code. I am eager to contribute immediately and would love to discuss this opportunity.`;
+    setInputValue(coverLetterInput, pitch);
+    fieldsFilled++;
+  }
+
   return { fieldsFilled };
+}
+
+// ── Auto-Apply Click & Multi-Step Assistant ─────────────────────────────────
+async function triggerAutoApply(profile) {
+  // 1. Try to find and click the Apply / Easy Apply button
+  const applyButtonSelectors = [
+    // LinkedIn Easy Apply
+    'button.jobs-apply-button',
+    'button[aria-label*="Easy Apply" i]',
+    '.jobs-s-apply button',
+    // Naukri Apply
+    'button.apply-button',
+    '#apply-button',
+    'button[title="Apply"]',
+    // Indeed Apply
+    '#indeedApplyButton',
+    'button[data-testid="indeedApplyButton"]',
+    // Internshala
+    '#easy_apply_button',
+    '.btn.btn-primary.easy_apply_button',
+    '#continue_button',
+  ];
+
+  let clicked = false;
+  for (const sel of applyButtonSelectors) {
+    const btn = document.querySelector(sel);
+    if (btn && btn.offsetParent !== null) {
+      btn.scrollIntoView({ behavior: "smooth", block: "center" });
+      btn.click();
+      clicked = true;
+      break;
+    }
+  }
+
+  // 2. Wait a moment for modal / drawer to open, then autofill
+  await new Promise((r) => setTimeout(r, 1200));
+  const res = autofillProfileForm(profile);
+
+  // 3. Look for "Next" or "Review" button in modals
+  const nextSelectors = [
+    'button[aria-label="Continue to next step"]',
+    'button[aria-label="Review your application"]',
+    'footer button.artdeco-button--primary',
+    '#next-button',
+    'button.btn-primary',
+  ];
+
+  let nextClicked = false;
+  for (const nSel of nextSelectors) {
+    const nBtn = document.querySelector(nSel);
+    if (nBtn && nBtn.offsetParent !== null && !nBtn.disabled) {
+      nBtn.click();
+      nextClicked = true;
+      break;
+    }
+  }
+
+  return {
+    clickedApply: clicked,
+    fieldsFilled: res.fieldsFilled,
+    advancedNext: nextClicked,
+  };
 }
 
 // Listen for messages from the popup
@@ -189,6 +309,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   } else if (request.action === "autofill") {
     const result = autofillProfileForm(request.profile);
     sendResponse(result);
+  } else if (request.action === "auto_apply") {
+    triggerAutoApply(request.profile).then((result) => {
+      sendResponse(result);
+    });
+    return true; // Keep message channel open for async response
   }
   return true;
 });

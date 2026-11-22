@@ -50,6 +50,12 @@ async function scanActiveTab() {
     badge.innerText = "Lever ATS";
   } else if (url.includes("linkedin.com")) {
     badge.innerText = "LinkedIn Job";
+  } else if (url.includes("naukri.com")) {
+    badge.innerText = "Naukri Job";
+  } else if (url.includes("indeed.")) {
+    badge.innerText = "Indeed Job";
+  } else if (url.includes("internshala.com")) {
+    badge.innerText = "Internshala";
   } else if (url.includes("myworkdayjobs.com")) {
     badge.innerText = "Workday";
   } else {
@@ -78,6 +84,42 @@ async function scanActiveTab() {
 }
 
 // Button Listeners
+document.getElementById("btnAutoApply")?.addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id) return;
+
+  const feedback = document.getElementById("autofillFeedback");
+  const btn = document.getElementById("btnAutoApply");
+  btn.innerText = "⏳ Applying...";
+  btn.disabled = true;
+
+  if (!cachedProfile) {
+    await loadCandidateProfile();
+  }
+
+  chrome.tabs.sendMessage(
+    tab.id,
+    { action: "auto_apply", profile: cachedProfile },
+    (res) => {
+      btn.innerText = "🚀 1-Click Auto-Apply";
+      btn.disabled = false;
+      if (res && res.clickedApply) {
+        feedback.innerText = `✓ Clicked Apply & filled ${res.fieldsFilled} fields! ${res.advancedNext ? "(Advanced to next step)" : ""}`;
+        feedback.style.display = "block";
+      } else if (res && res.fieldsFilled > 0) {
+        feedback.innerText = `✓ Form detected and autofilled ${res.fieldsFilled} fields!`;
+        feedback.style.display = "block";
+      } else {
+        feedback.innerText = "ℹ Ready on active page. Click Apply or navigate to job modal.";
+        feedback.style.display = "block";
+      }
+      setTimeout(() => {
+        feedback.style.display = "none";
+      }, 5000);
+    }
+  );
+});
+
 document.getElementById("btnAutofill").addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.id) return;
