@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Job Agent — Auto-Pilot Dashboard</title>
+<style>
+  :root {
+    --bg: #090d16; --card: #111827; --border: #1f293d;
+    --primary: #38bdf8; --success: #22c55e; --warning: #f59e0b;
+    --danger: #ef4444; --muted: #94a3b8; --fg: #f1f5f9;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 14px; min-height: 100vh; }
+
+  header {
+    background: rgba(17,24,39,0.95); border-bottom: 1px solid var(--border);
+    padding: 16px 32px; display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 0; z-index: 100; backdrop-filter: blur(12px);
+  }
+  .brand { font-size: 18px; font-weight: 800; color: var(--primary); display: flex; align-items: center; gap: 8px; }
+  #globalStatus { font-size: 13px; color: var(--muted); max-width: 500px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .header-actions { display: flex; gap: 10px; align-items: center; }
+
+  .btn { padding: 8px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; transition: all 0.15s; }
+  .btn-green  { background: linear-gradient(135deg, #10b981, #059669); color: #fff; }
+  .btn-red    { background: #ef4444; color: #fff; }
+  .btn-ghost  { background: rgba(255,255,255,0.08); color: var(--fg); border: 1px solid var(--border); }
+  .btn:hover  { opacity: 0.88; transform: translateY(-1px); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px; }
+
+  /* Stats bar */
+  .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 28px; }
+  .stat-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px; text-align: center;
+  }
+  .stat-num  { font-size: 2.4rem; font-weight: 800; line-height: 1; }
+  .stat-label{ font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 700; margin-top: 6px; letter-spacing: 0.05em; }
+  .c-green  { color: var(--success); }
+  .c-yellow { color: var(--warning); }
+  .c-red    { color: var(--danger); }
+  .c-blue   { color: var(--primary); }
+
+  /* Progress bar */
+  #progressSection { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 28px; }
+  #progressBar { background: rgba(255,255,255,0.08); border-radius: 999px; height: 8px; margin: 12px 0; overflow: hidden; }
+  #progressFill { height: 100%; background: linear-gradient(90deg, #38bdf8, #10b981); border-radius: 999px; transition: width 0.6s ease; }
+  #progressInfo { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .pulse { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--success); box-shadow: 0 0 8px var(--success); animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.4;} }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 0; }
+  .tab {
+    padding: 10px 20px; border-radius: 8px 8px 0 0; font-size: 13px; font-weight: 600;
+    cursor: pointer; border: 1px solid transparent; border-bottom: none;
+    color: var(--muted); background: none; transition: all 0.15s;
+  }
+  .tab.active { background: var(--card); border-color: var(--border); color: var(--fg); }
+  .tab-badge { background: var(--warning); color: #000; border-radius: 999px; padding: 1px 6px; font-size: 10px; font-weight: 700; margin-left: 6px; }
+
+  /* Job list */
+  .job-list { display: flex; flex-direction: column; gap: 10px; }
+  .job-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 18px; display: flex; align-items: flex-start; gap: 14px;
+  }
+  .job-icon { font-size: 20px; flex-shrink: 0; margin-top: 2px; }
+  .job-info { flex: 1; min-width: 0; }
+  .job-title { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .job-sub { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .job-reason { margin-top: 6px; font-size: 12px; color: var(--muted); background: rgba(255,255,255,0.04); padding: 4px 8px; border-radius: 6px; }
+  .job-actions { flex-shrink: 0; }
+  .time-badge { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  /* Pending Q&A form */
+  .pending-questions { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
+  .q-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  .q-input {
+    width: 100%; background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--fg); padding: 8px 12px; font-size: 13px; outline: none;
+    font-family: inherit;
+  }
+  .q-input:focus { border-color: var(--primary); }
+  .q-group { margin-bottom: 10px; }
+  .save-btn { margin-top: 10px; padding: 7px 18px; background: var(--warning); color: #000; font-weight: 700; font-size: 12px; border: none; border-radius: 6px; cursor: pointer; }
+  .save-btn:hover { opacity: 0.85; }
+
+  /* Empty state */
+  .empty { text-align: center; padding: 48px; color: var(--muted); }
+  .empty-icon { font-size: 2.5rem; margin-bottom: 12px; }
+
+  .hidden { display: none !important; }
+
+  /* Pulsing status bar at top */
+  #runningBanner {
+    background: linear-gradient(90deg, rgba(16,185,129,0.15), rgba(56,189,248,0.15));
+    border: 1px solid rgba(16,185,129,0.3); border-radius: 8px;
+    padding: 10px 16px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px;
+    font-size: 13px; font-weight: 600;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">⚡ Job Agent — Auto-Pilot Dashboard</div>
+  <div id="globalStatus">Loading status...</div>
+  <div class="header-actions">
+    <button class="btn btn-ghost" id="btnRefresh" title="Refresh profile from API">🔄 Refresh Profile</button>
+    <button class="btn btn-green" id="btnStartAP">🚀 Start Auto-Pilot</button>
+    <button class="btn btn-red hidden" id="btnStopAP">🛑 Stop</button>
+    <button class="btn btn-ghost" id="btnOpenSite" onclick="window.open('http://localhost:3000','_blank')">Open App ↗</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- Running banner -->
+  <div id="runningBanner" class="hidden">
+    <span class="pulse"></span>
+    <span id="bannerText">Auto-Pilot is running...</span>
+    <span style="margin-left:auto;font-size:11px;color:var(--muted);">Switch tabs freely — it runs in the background ✓</span>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-num c-blue" id="statTotal">0</div>
+      <div class="stat-label">Total Processed</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num c-green" id="statApplied">0</div>
+      <div class="stat-label">Applied ✅</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num c-yellow" id="statPending">0</div>
+      <div class="stat-label">Needs Your Info ⏸️</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num c-red" id="statSkipped">0</div>
+      <div class="stat-label">Skipped ⏭️</div>
+    </div>
+  </div>
+
+  <!-- Progress bar -->
+  <div id="progressSection">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong>Progress</strong>
+      <span id="progressPct" style="color:var(--primary);font-weight:700;">0%</span>
+    </div>
+    <div id="progressBar"><div id="progressFill" style="width:0%"></div></div>
+    <div id="progressInfo">
+      <span id="progressCurrent">Not started</span>
+      <span id="progressStarted"></span>
+    </div>
+  </div>
+
+  <!-- Tab switcher -->
+  <div class="tabs">
+    <button class="tab active" data-tab="applied">Applied <span class="tab-badge" id="tab-badge-applied" style="background:var(--success);">0</span></button>
+    <button class="tab" data-tab="pending">Needs Info <span class="tab-badge" id="tab-badge-pending">0</span></button>
+    <button class="tab" data-tab="skipped">Skipped <span class="tab-badge" id="tab-badge-skipped" style="background:var(--border);color:var(--muted);">0</span></button>
+  </div>
+
+  <!-- Tab: Applied -->
+  <div id="tab-applied">
+    <div class="job-list" id="appliedList"></div>
+    <div class="empty hidden" id="appliedEmpty">
+      <div class="empty-icon">📭</div>
+      <div>No applications submitted yet.</div>
+      <div style="font-size:12px;margin-top:4px;">Start Auto-Pilot on a jobs search page.</div>
+    </div>
+  </div>
+
+  <!-- Tab: Pending (needs user answers) -->
+  <div id="tab-pending" class="hidden">
+    <div class="job-list" id="pendingList"></div>
+    <div class="empty hidden" id="pendingEmpty">
+      <div class="empty-icon">✅</div>
+      <div>No jobs waiting for your input!</div>
+    </div>
+  </div>
+
+  <!-- Tab: Skipped -->
+  <div id="tab-skipped" class="hidden">
+    <div class="job-list" id="skippedList"></div>
+    <div class="empty hidden" id="skippedEmpty">
+      <div class="empty-icon">🎉</div>
+      <div>Nothing skipped yet.</div>
+    </div>
+  </div>
+
+</main>
+
+<script src="dashboard.js"></script>
+</body>
+</html>

@@ -1,238 +1,151 @@
 /**
- * Job Agent Browser Companion — Popup Controller
+ * Job Agent Companion — Popup Controller v2
+ * Now just a launcher. All heavy work is in background.js
  */
 
-const API_BASE = "http://localhost:8000/api/v1";
-let cachedProfile = null;
-let currentTabJob = null;
+const API_BASE = 'http://localhost:8000/api/v1';
 
-async function checkApiConnection() {
-  const dot = document.getElementById("statusDot");
-  const text = document.getElementById("statusText");
+async function getProfile() {
+  const resp = await chrome.runtime.sendMessage({ type: 'GET_PROFILE' });
+  return resp?.profile || null;
+}
 
+async function getState() {
+  const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
+  return resp?.state || null;
+}
+
+async function init() {
+  // Check API health
   try {
-    const res = await fetch("http://localhost:8000/health/live", { method: "GET" });
-    if (res.ok) {
-      dot.className = "dot connected";
-      text.innerText = "API Connected";
-      loadCandidateProfile();
-    } else {
-      dot.className = "dot";
-      text.innerText = "API Offline";
-    }
+    const r = await fetch('http://localhost:8000/health/live', { signal: AbortSignal.timeout(3000) });
+    if (r.ok) {
+      document.getElementById('statusDot').className  = 'dot connected';
+      document.getElementById('statusText').textContent = 'API Connected';
+    } else throw new Error();
   } catch {
-    dot.className = "dot";
-    text.innerText = "API Offline";
+    document.getElementById('statusText').textContent = 'API Offline';
   }
-}
 
-async function loadCandidateProfile() {
-  // Try background cache first (faster, avoids race with API startup)
-  try {
-    const resp = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: "GET_PROFILE" }, resolve);
-    });
-    if (resp && resp.profile) {
-      cachedProfile = resp.profile;
-      return;
-    }
-  } catch {}
-
-  // Fallback: direct fetch
-  try {
-    const res = await fetch(`${API_BASE}/profile`);
-    if (res.ok) cachedProfile = await res.json();
-  } catch (err) {
-    console.error("Failed to load profile:", err);
+  // Show profile name
+  const profile = await getProfile();
+  if (profile?.full_name) {
+    document.getElementById('profileName').textContent = profile.full_name;
+    document.getElementById('profileEmail').textContent = profile.email || '';
   }
-}
 
-async function scanActiveTab() {
+  // Show current state
+  const state = await getState();
+  renderState(state);
+
+  // Detect active tab platform
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !tab.id) return;
+  if (tab) {
+    const url = tab.url || '';
+    let plat = 'Unknown Page';
+    if (url.includes('linkedin.com'))   plat = 'LinkedIn Jobs';
+    else if (url.includes('naukri.com')) plat = 'Naukri';
+    else if (url.includes('indeed.'))   plat = 'Indeed';
+    else if (url.includes('internshala.com')) plat = 'Internshala';
+    else if (url.includes('greenhouse.io')) plat = 'Greenhouse ATS';
+    else if (url.includes('lever.co')) plat = 'Lever ATS';
+    document.getElementById('activePlatform').textContent = plat;
+  }
+}
 
-  const badge = document.getElementById("platformBadge");
-  const url = tab.url || "";
+function renderState(state) {
+  if (!state) return;
+  const statusEl  = document.getElementById('apStatus');
+  const startBtn  = document.getElementById('btnStart');
+  const stopBtn   = document.getElementById('btnStop');
+  const applied   = state.appliedJobs?.length  || 0;
+  const pending   = state.pendingJobs?.length  || 0;
+  const skipped   = state.skippedJobs?.length  || 0;
 
-  if (url.includes("greenhouse.io")) {
-    badge.innerText = "Greenhouse ATS";
-  } else if (url.includes("lever.co")) {
-    badge.innerText = "Lever ATS";
-  } else if (url.includes("linkedin.com")) {
-    badge.innerText = "LinkedIn Job";
-  } else if (url.includes("naukri.com")) {
-    badge.innerText = "Naukri Job";
-  } else if (url.includes("indeed.")) {
-    badge.innerText = "Indeed Job";
-  } else if (url.includes("internshala.com")) {
-    badge.innerText = "Internshala";
-  } else if (url.includes("myworkdayjobs.com")) {
-    badge.innerText = "Workday";
+  if (state.running) {
+    statusEl.textContent = state.statusMsg || 'Running...';
+    statusEl.style.color = '#10b981';
+    startBtn.style.display = 'none';
+    stopBtn.style.display  = '';
   } else {
-    badge.innerText = "Web Page";
+    statusEl.textContent = state.statusMsg || 'Idle — go to a jobs search page and start.';
+    statusEl.style.color = '';
+    startBtn.style.display = '';
+    stopBtn.style.display  = 'none';
   }
 
-  // Ask content script to extract job details
-  try {
-    chrome.tabs.sendMessage(tab.id, { action: "extract_job" }, (response) => {
-      if (chrome.runtime.lastError || !response) {
-        document.getElementById("jobTitle").innerText = tab.title?.slice(0, 45) || "Active Tab";
-        document.getElementById("companyName").innerText = "Ready to autofill or run Auto-Pilot";
-        return;
-      }
-      currentTabJob = response;
-      document.getElementById("jobTitle").innerText = (response.title || tab.title || "Active Job Page").slice(0, 50);
-      document.getElementById("companyName").innerText = response.company || "Ready to inspect or autofill";
-    });
-  } catch {
-    // Ignore script injection timing
+  document.getElementById('statApplied').textContent  = applied;
+  document.getElementById('statPending').textContent  = pending;
+  document.getElementById('statSkipped').textContent  = skipped;
+
+  if (pending > 0) {
+    document.getElementById('pendingAlert').style.display = '';
+    document.getElementById('pendingCount').textContent = pending;
   }
 }
 
-// Button Listeners
-document.getElementById("btnBatchAutoPilot")?.addEventListener("click", async () => {
+// ── Buttons ───────────────────────────────────────────────────────────────────
+
+document.getElementById('btnStart').addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !tab.id) return;
+  if (!tab) return;
 
-  const progressBox = document.getElementById("batchProgressContainer");
-  const details = document.getElementById("batchDetailsText");
-  const btn = document.getElementById("btnBatchAutoPilot");
-
-  progressBox.style.display = "block";
-  btn.style.opacity = "0.6";
-  btn.innerText = "⚡ Running in Tab...";
-
-  if (!cachedProfile) {
-    await loadCandidateProfile();
+  const url = tab.url || '';
+  const jobSites = ['indeed.', 'linkedin.com', 'naukri.com', 'internshala.com', 'greenhouse.io', 'lever.co'];
+  if (!jobSites.some(s => url.includes(s))) {
+    document.getElementById('apStatus').textContent = '⚠️ Navigate to a job search page first!';
+    document.getElementById('apStatus').style.color = '#f59e0b';
+    return;
   }
 
-  chrome.tabs.sendMessage(
-    tab.id,
-    { action: "batch_autopilot", profile: cachedProfile },
-    (res) => {
-      btn.style.opacity = "1";
-      btn.innerText = "⚡ START BATCH AUTO-PILOT (All Jobs)";
-      if (res) {
-        details.innerText = `Finished! Applied to ${res.applied} out of ${res.total} listings.`;
-      }
-    }
-  );
-});
+  let platform = 'generic';
+  if (url.includes('linkedin.com'))   platform = 'linkedin';
+  else if (url.includes('naukri.com')) platform = 'naukri';
+  else if (url.includes('indeed.'))   platform = 'indeed';
+  else if (url.includes('internshala.com')) platform = 'internshala';
 
-document.getElementById("btnStopAutoPilot")?.addEventListener("click", async () => {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !tab.id) return;
-
-  chrome.tabs.sendMessage(tab.id, { action: "stop_autopilot" }, () => {
-    const details = document.getElementById("batchDetailsText");
-    details.innerText = "Auto-Pilot stopped.";
-  });
-});
-
-document.getElementById("btnAutoApply")?.addEventListener("click", async () => {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !tab.id) return;
-
-  const feedback = document.getElementById("autofillFeedback");
-  const btn = document.getElementById("btnAutoApply");
-  btn.innerText = "⏳ Applying...";
+  const btn = document.getElementById('btnStart');
   btn.disabled = true;
+  btn.textContent = '⏳ Starting...';
 
-  if (!cachedProfile) {
-    await loadCandidateProfile();
+  const result = await chrome.runtime.sendMessage({ type: 'START_AUTOPILOT', tabId: tab.id, platform });
+
+  btn.disabled = false;
+  btn.textContent = '🚀 Start Auto-Pilot';
+
+  if (result?.error) {
+    document.getElementById('apStatus').textContent = '❌ ' + result.error;
+    document.getElementById('apStatus').style.color = '#ef4444';
+  } else {
+    renderState(await getState());
   }
-
-  chrome.tabs.sendMessage(
-    tab.id,
-    { action: "auto_apply", profile: cachedProfile },
-    (res) => {
-      btn.innerText = "🚀 1-Click Auto-Apply";
-      btn.disabled = false;
-      if (res && res.clickedApply) {
-        feedback.innerText = `✓ Clicked Apply & filled ${res.fieldsFilled} fields! ${res.advancedNext ? "(Advanced to next step)" : ""}`;
-        feedback.style.display = "block";
-      } else if (res && res.fieldsFilled > 0) {
-        feedback.innerText = `✓ Form detected and autofilled ${res.fieldsFilled} fields!`;
-        feedback.style.display = "block";
-      } else {
-        feedback.innerText = "ℹ Ready on active page. Click Apply or navigate to job modal.";
-        feedback.style.display = "block";
-      }
-      setTimeout(() => {
-        feedback.style.display = "none";
-      }, 5000);
-    }
-  );
 });
 
-document.getElementById("btnAutofill").addEventListener("click", async () => {
+document.getElementById('btnStop').addEventListener('click', async () => {
+  await chrome.runtime.sendMessage({ type: 'STOP_AUTOPILOT' });
+  renderState(await getState());
+});
+
+document.getElementById('btnDashboard').addEventListener('click', () => {
+  chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
+  window.close();
+});
+
+document.getElementById('btnAutofill').addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || !tab.id) return;
-
-  const feedback = document.getElementById("autofillFeedback");
-
-  if (!cachedProfile) {
-    await loadCandidateProfile();
-  }
-
-  chrome.tabs.sendMessage(
-    tab.id,
-    { action: "autofill", profile: cachedProfile },
-    (res) => {
-      if (res && res.fieldsFilled !== undefined) {
-        feedback.innerText = `✓ Successfully populated ${res.fieldsFilled} form fields!`;
-        feedback.style.display = "block";
-        setTimeout(() => {
-          feedback.style.display = "none";
-        }, 4000);
-      } else {
-        feedback.innerText = "ℹ No standard form fields detected on this page.";
-        feedback.style.display = "block";
-      }
-    }
-  );
+  if (!tab) return;
+  const profile = await getProfile();
+  const btn = document.getElementById('btnAutofill');
+  btn.textContent = '⏳ Filling...';
+  const result = await chrome.tabs.sendMessage(tab.id, { action: 'autofill', profile });
+  btn.textContent = result?.fieldsFilled > 0 ? `✓ ${result.fieldsFilled} fields` : '🪄 Autofill';
+  setTimeout(() => { btn.textContent = '🪄 Autofill'; }, 2500);
 });
 
-document.getElementById("btnScore").addEventListener("click", () => {
-  const container = document.getElementById("matchScoreContainer");
-  const val = document.getElementById("matchScoreVal");
-  container.style.display = "block";
+// Live refresh every 2s while popup is open
+setInterval(async () => {
+  const state = await getState();
+  renderState(state);
+}, 2000);
 
-  // Quick heuristic match against cached profile skills
-  const skills = (cachedProfile?.skills || []).map((s) => s.name.toLowerCase());
-  const desc = (currentTabJob?.description || "").toLowerCase();
-  const matched = skills.filter((s) => desc.includes(s));
-
-  let score = 78;
-  if (skills.length > 0) {
-    score = Math.min(96, Math.max(65, Math.round((matched.length / Math.max(3, skills.length)) * 100)));
-  }
-
-  val.innerText = `${score}% Match (${matched.length} verified skills)`;
-});
-
-// Quick-Copy Helpers
-document.getElementById("btnCopyLinkedIn").addEventListener("click", (e) => {
-  const val = cachedProfile?.linkedin_url || "https://linkedin.com";
-  navigator.clipboard.writeText(val);
-  e.currentTarget.style.borderColor = "var(--success)";
-  setTimeout(() => (e.currentTarget.style.borderColor = "var(--card-border)"), 1500);
-});
-
-document.getElementById("btnCopyGitHub").addEventListener("click", (e) => {
-  const val = cachedProfile?.github_url || "https://github.com";
-  navigator.clipboard.writeText(val);
-  e.currentTarget.style.borderColor = "var(--success)";
-  setTimeout(() => (e.currentTarget.style.borderColor = "var(--card-border)"), 1500);
-});
-
-document.getElementById("btnCopyAvailability").addEventListener("click", (e) => {
-  const notice = cachedProfile?.notice_period_days ? `${cachedProfile.notice_period_days} days` : "Immediate / 2 weeks";
-  navigator.clipboard.writeText(notice);
-  e.currentTarget.style.borderColor = "var(--success)";
-  setTimeout(() => (e.currentTarget.style.borderColor = "var(--card-border)"), 1500);
-});
-
-// Init
-checkApiConnection();
-scanActiveTab();
+init();

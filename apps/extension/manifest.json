@@ -1,21 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Job Agent Companion",
-  "version": "1.0.0",
+  "version": "2.0.0",
+  "description": "Background Auto-Pilot for Indeed, LinkedIn, Naukri, Internshala — applies in the background while you switch tabs.",
   "background": {
-    "service_worker": "background.js",
-    "type": "module"
+    "service_worker": "background.js"
   },
-  "description": "Browser assistant for Job Agent — instant ATS match scoring, verified profile autofill, and terms-compliant application copilot.",
   "permissions": [
     "activeTab",
     "scripting",
     "storage",
     "alarms",
+    "tabs",
     "sidePanel"
   ],
   "side_panel": {
-    "default_path": "popup.html"
+    "default_path": "dashboard.html"
   },
   "host_permissions": [
     "http://localhost:8000/*",
@@ -31,7 +31,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Job Agent Assistant"
+    "default_title": "Job Agent — Auto-Pilot"
   },
   "content_scripts": [
     {
@@ -45,10 +45,14 @@
         "*://*.indeed.co.in/*",
         "*://*.internshala.com/*"
       ],
-      "js": [
-        "content.js"
-      ],
+      "js": ["content.js"],
       "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["dashboard.html", "dashboard.js"],
+      "matches": ["<all_urls>"]
     }
   ]
 }

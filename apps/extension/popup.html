@@ -1,231 +1,105 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta charset="utf-8">
-  <title>Job Agent Companion</title>
-  <style>
-    :root {
-      --background: #090d16;
-      --card-bg: #111827;
-      --card-border: #1f293d;
-      --primary: #38bdf8;
-      --primary-hover: #0284c7;
-      --success: #22c55e;
-      --warning: #f59e0b;
-      --danger: #ef4444;
-      --muted: #94a3b8;
-      --foreground: #f1f5f9;
-    }
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-    body {
-      width: 360px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--background);
-      color: var(--foreground);
-      padding: 16px;
-      font-size: 13px;
-    }
-    .header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--card-border);
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-weight: 800;
-      color: var(--primary);
-      font-size: 14px;
-    }
-    .status-dot {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--danger);
-    }
-    .dot.connected {
-      background: var(--success);
-      box-shadow: 0 0 6px rgba(34, 197, 94, 0.6);
-    }
-    .card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      padding: 12px;
-      margin-bottom: 12px;
-    }
-    .btn {
-      width: 100%;
-      padding: 8px 12px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      border: none;
-      transition: all 0.15s ease;
-    }
-    .btn-primary {
-      background: var(--primary);
-      color: #000;
-    }
-    .btn-primary:hover {
-      background: var(--primary-hover);
-    }
-    .btn-secondary {
-      background: rgba(255, 255, 255, 0.08);
-      color: var(--foreground);
-      border: 1px solid var(--card-border);
-    }
-    .btn-secondary:hover {
-      background: rgba(255, 255, 255, 0.12);
-    }
-    .btn-success {
-      background: var(--success);
-      color: #000;
-    }
-    .actions-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-top: 8px;
-    }
-    .badge {
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-weight: 600;
-    }
-    .badge-primary {
-      background: rgba(56, 189, 248, 0.15);
-      color: var(--primary);
-    }
-    .badge-success {
-      background: rgba(34, 197, 94, 0.15);
-      color: var(--success);
-    }
-    .footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 14px;
-      font-size: 11px;
-      color: var(--muted);
-    }
-    a {
-      color: var(--primary);
-      text-decoration: none;
-    }
-    a:hover {
-      text-decoration: underline;
-    }
-  </style>
+<meta charset="utf-8">
+<title>Job Agent</title>
+<style>
+  :root {
+    --bg:#090d16;--card:#111827;--border:#1f293d;
+    --primary:#38bdf8;--success:#22c55e;--warning:#f59e0b;--danger:#ef4444;
+    --muted:#94a3b8;--fg:#f1f5f9;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{width:320px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);padding:14px;font-size:13px;}
+
+  .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);}
+  .brand{font-weight:800;color:var(--primary);font-size:14px;display:flex;align-items:center;gap:5px;}
+  .api-status{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--danger);}
+  .dot.connected{background:var(--success);box-shadow:0 0 5px rgba(34,197,94,.6);}
+
+  .profile-row{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;display:flex;align-items:center;gap:10px;}
+  .avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#38bdf8,#2563eb);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;}
+  #profileName{font-weight:700;font-size:13px;}
+  #profileEmail{font-size:10px;color:var(--muted);}
+
+  .platform-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:11px;}
+  #activePlatform{background:rgba(56,189,248,.12);color:var(--primary);padding:3px 8px;border-radius:999px;font-weight:700;}
+
+  .status-box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;}
+  #apStatus{color:var(--muted);line-height:1.4;}
+
+  .stats-mini{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;}
+  .stat-mini{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px;text-align:center;}
+  .stat-mini .n{font-size:1.4rem;font-weight:800;line-height:1;}
+  .stat-mini .l{font-size:9px;color:var(--muted);text-transform:uppercase;font-weight:700;margin-top:2px;}
+
+  .pending-alert{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;display:none;color:var(--warning);}
+
+  .btn{width:100%;padding:9px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;border:none;display:flex;align-items:center;justify-content:center;gap:6px;transition:all .15s;}
+  .btn-green{background:linear-gradient(135deg,#10b981,#059669);color:#fff;box-shadow:0 3px 10px rgba(16,185,129,.3);}
+  .btn-red{background:#ef4444;color:#fff;}
+  .btn-ghost{background:rgba(255,255,255,.07);color:var(--fg);border:1px solid var(--border);}
+  .btn:hover{opacity:.88;}
+  .btn:disabled{opacity:.45;cursor:not-allowed;}
+  .btn-row{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:7px;}
+  .mb8{margin-bottom:8px;}
+
+  .footer{margin-top:12px;text-align:center;font-size:10px;color:var(--muted);}
+  a{color:var(--primary);text-decoration:none;}
+</style>
 </head>
 <body>
-  <div class="header">
-    <div class="brand">
-      <span>⚡</span> Job Agent Companion
-    </div>
-    <div class="status-dot">
-      <div id="statusDot" class="dot"></div>
-      <span id="statusText">Checking API...</span>
-    </div>
+
+<div class="header">
+  <div class="brand">⚡ Job Agent</div>
+  <div class="api-status">
+    <div id="statusDot" class="dot"></div>
+    <span id="statusText">Checking...</span>
   </div>
+</div>
 
-  <!-- Active Page Card -->
-  <div class="card">
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px;">
-      <span style="font-size: 10px; text-transform: uppercase; color: var(--muted); font-weight: 700;">
-        Active Page Target
-      </span>
-      <span id="platformBadge" class="badge badge-primary">Scanning...</span>
-    </div>
-    <div id="jobTitle" style="font-weight: 700; color: var(--foreground); margin-bottom: 2px;">
-      Active Job Search
-    </div>
-    <div id="companyName" style="color: var(--muted); font-size: 11px; margin-bottom: 10px;">
-      Ready to autofill or run Auto-Pilot
-    </div>
-
-    <!-- Match score preview -->
-    <div id="matchScoreContainer" style="display: none; padding: 8px; background: rgba(56, 189, 248, 0.08); border-radius: 6px; margin-bottom: 10px; border: 1px solid rgba(56, 189, 248, 0.2);">
-      <div style="display: flex; justify-content: space-between; align-items: center;">
-        <span style="font-size: 11px; color: var(--muted);">Candidate Match Rating:</span>
-        <strong id="matchScoreVal" style="color: var(--primary); font-size: 13px;">85% Match</strong>
-      </div>
-    </div>
-
-    <button id="btnBatchAutoPilot" class="btn btn-primary" style="margin-bottom: 8px; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; font-size: 13px; padding: 11px; font-weight: 700; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);">
-      ⚡ START BATCH AUTO-PILOT (All Jobs)
-    </button>
-    <button id="btnAutoApply" class="btn btn-primary" style="margin-bottom: 8px; background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%); color: #fff; font-size: 12px; padding: 8px;">
-      🚀 1-Click Apply (Current Job Only)
-    </button>
-    <div class="actions-grid">
-      <button id="btnAutofill" class="btn btn-secondary">
-        🪄 Autofill Fields
-      </button>
-      <button id="btnScore" class="btn btn-secondary">
-        ⚡ Check Match
-      </button>
-    </div>
-    
-    <!-- Auto-Pilot Progress Live Bar -->
-    <div id="batchProgressContainer" style="display: none; padding: 10px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 6px; margin-top: 10px; text-align: center;">
-      <div style="font-weight: 700; color: #10b981; font-size: 13px;" id="batchStatusText">🤖 Auto-Pilot Running...</div>
-      <div style="font-size: 11px; color: var(--muted); margin-top: 4px;" id="batchDetailsText">Processing job cards...</div>
-      <button id="btnStopAutoPilot" class="btn btn-secondary" style="margin-top: 8px; font-size: 11px; padding: 5px 8px; border-color: rgba(239, 68, 68, 0.4); color: #ef4444;">
-        🛑 Stop Auto-Pilot
-      </button>
-    </div>
-
-    <div id="autofillFeedback" style="font-size: 11px; text-align: center; margin-top: 6px; color: var(--success); display: none;"></div>
+<div class="profile-row">
+  <div class="avatar">J</div>
+  <div>
+    <div id="profileName">Loading profile...</div>
+    <div id="profileEmail"></div>
   </div>
+</div>
 
-  <!-- Verified Quick Answers -->
-  <div class="card">
-    <div style="font-size: 10px; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 8px;">
-      Verified Profile Quick-Copy
-    </div>
-    <div style="display: flex; flex-direction: column; gap: 6px;">
-      <button id="btnCopyLinkedIn" class="btn btn-secondary" style="justify-content: space-between;">
-        <span>🔗 LinkedIn URL</span>
-        <span style="font-size: 10px; color: var(--muted);">Click to Copy</span>
-      </button>
-      <button id="btnCopyGitHub" class="btn btn-secondary" style="justify-content: space-between;">
-        <span>💻 GitHub URL</span>
-        <span style="font-size: 10px; color: var(--muted);">Click to Copy</span>
-      </button>
-      <button id="btnCopyAvailability" class="btn btn-secondary" style="justify-content: space-between;">
-        <span>🗓️ Availability / Notice</span>
-        <span style="font-size: 10px; color: var(--muted);">Click to Copy</span>
-      </button>
-    </div>
-  </div>
+<div class="platform-row">
+  <span style="color:var(--muted);">Active page:</span>
+  <span id="activePlatform">Detecting...</span>
+</div>
 
-  <div class="footer">
-    <span>v1.0.0 • Local Monorepo</span>
-    <a href="http://localhost:3000" target="_blank">Open Full Dashboard ↗</a>
-  </div>
+<div class="status-box">
+  <div style="font-size:10px;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:5px;">Auto-Pilot Status</div>
+  <div id="apStatus">Idle</div>
+</div>
 
-  <script src="popup.js"></script>
+<div class="stats-mini">
+  <div class="stat-mini"><div class="n" id="statApplied" style="color:var(--success);">0</div><div class="l">Applied</div></div>
+  <div class="stat-mini"><div class="n" id="statPending" style="color:var(--warning);">0</div><div class="l">Pending</div></div>
+  <div class="stat-mini"><div class="n" id="statSkipped" style="color:var(--muted);">0</div><div class="l">Skipped</div></div>
+</div>
+
+<div class="pending-alert" id="pendingAlert">
+  ⏸️ <span id="pendingCount">0</span> job(s) need your answers — open Dashboard
+</div>
+
+<button class="btn btn-green mb8" id="btnStart">🚀 Start Auto-Pilot on This Page</button>
+<button class="btn btn-red mb8" id="btnStop" style="display:none;">🛑 Stop Auto-Pilot</button>
+
+<div class="btn-row">
+  <button class="btn btn-ghost" id="btnDashboard">📊 Dashboard</button>
+  <button class="btn btn-ghost" id="btnAutofill">🪄 Autofill</button>
+</div>
+
+<div class="footer">
+  v2.0 • Background Worker Architecture •
+  <a href="http://localhost:3000" target="_blank">Open App ↗</a>
+</div>
+
+<script src="popup.js"></script>
 </body>
 </html>
