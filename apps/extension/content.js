@@ -734,33 +734,56 @@ function mountDock() {
   document.body.appendChild(dock);
 
   // Setup buttons
-  document.getElementById('ja-dock-ap').addEventListener('click', async () => {
+  document.getElementById('ja-dock-ap')?.addEventListener('click', async () => {
     const btn = document.getElementById('ja-dock-ap');
-    btn.disabled = true;
-    btn.textContent = '⏳ Starting...';
+    const stopBtn = document.getElementById('ja-dock-stop');
+    const status = document.getElementById('ja-dock-status');
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Starting...';
+    }
     const platform = detectPlatform();
 
-    const res = await chrome.runtime.sendMessage({
-      type: 'START_AUTOPILOT',
-      platform,
-    });
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: 'START_AUTOPILOT',
+        platform,
+      });
 
-    if (res?.error) {
-      alert('Job Agent: ' + res.error);
-      btn.disabled = false;
-      btn.textContent = '🚀 Auto-Pilot';
+      if (res?.error) {
+        alert('Job Agent: ' + res.error);
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '🚀 Auto-Pilot';
+        }
+      } else {
+        // Successfully started: switch to running UI immediately
+        if (btn) btn.style.display = 'none';
+        if (stopBtn) stopBtn.style.display = '';
+        if (status) {
+          status.textContent = 'Scanning jobs...';
+          status.style.color = '#38bdf8';
+        }
+      }
+    } catch (e) {
+      alert('Job Agent: ' + String(e.message || e));
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '🚀 Auto-Pilot';
+      }
     }
   });
 
-  document.getElementById('ja-dock-stop').addEventListener('click', () => {
+  document.getElementById('ja-dock-stop')?.addEventListener('click', () => {
     chrome.runtime.sendMessage({ type: 'STOP_AUTOPILOT' });
   });
 
-  document.getElementById('ja-dock-db').addEventListener('click', () => {
+  document.getElementById('ja-dock-db')?.addEventListener('click', () => {
     chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
   });
 
-  document.getElementById('ja-dock-x').addEventListener('click', () => {
+  document.getElementById('ja-dock-x')?.addEventListener('click', () => {
     dock.style.opacity = '0';
     dock.style.transform = 'translateY(10px)';
     setTimeout(() => dock.remove(), 250);
@@ -818,10 +841,10 @@ if (document.readyState === 'loading') {
 }
 
 // Re-mount on SPA navigation (Indeed/LinkedIn route changes)
-let _lastHref = location.href;
+window.__JA_LAST_HREF__ = location.href;
 new MutationObserver(() => {
-  if (location.href !== _lastHref) {
-    _lastHref = location.href;
+  if (location.href !== window.__JA_LAST_HREF__) {
+    window.__JA_LAST_HREF__ = location.href;
     setTimeout(mountDock, 1500);
   }
 }).observe(document.body || document.documentElement, { subtree: true, childList: true });
