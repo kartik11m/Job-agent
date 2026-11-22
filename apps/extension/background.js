@@ -101,12 +101,23 @@ async function setState(patch) {
   return next;
 }
 
-// ─── Send command to content script ──────────────────────────────────────────
+// ─── Send command to content script (with auto-inject recovery) ─────────────
 
 async function cmd(tabId, action, payload = {}) {
   try {
     return await chrome.tabs.sendMessage(tabId, { action, ...payload });
   } catch (e) {
+    // If the tab was open before the extension was reloaded, content script isn't there yet.
+    // Dynamically inject content.js and retry the command.
+    if (String(e.message || e).includes('Receiving end does not exist')) {
+      try {
+        await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+        await new Promise(r => setTimeout(r, 400));
+        return await chrome.tabs.sendMessage(tabId, { action, ...payload });
+      } catch (err) {
+        return { error: String(err.message || err) };
+      }
+    }
     return { error: String(e.message || e) };
   }
 }

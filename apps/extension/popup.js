@@ -1,151 +1,236 @@
 /**
- * Job Agent Companion — Popup Controller v2
- * Now just a launcher. All heavy work is in background.js
+ * Job Agent Companion — Popup Controller v2.1
+ * Instant 0ms load, non-blocking UI, resilient tab detection
  */
 
-const API_BASE = 'http://localhost:8000/api/v1';
+const DEFAULT_PROFILE = {
+  full_name: "Kartik Sharma",
+  email: "kartik.dev@example.com"
+};
 
 async function getProfile() {
-  const resp = await chrome.runtime.sendMessage({ type: 'GET_PROFILE' });
-  return resp?.profile || null;
+  try {
+    const { userProfile, cachedProfile } = await chrome.storage.local.get(['userProfile', 'cachedProfile']);
+    if (userProfile?.full_name) return userProfile;
+    if (cachedProfile?.full_name) return cachedProfile;
+    const resp = await chrome.runtime.sendMessage({ type: 'GET_PROFILE' });
+    return resp?.profile || DEFAULT_PROFILE;
+  } catch {
+    return DEFAULT_PROFILE;
+  }
 }
 
 async function getState() {
-  const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
-  return resp?.state || null;
-}
-
-async function init() {
-  // Check API health (short 1s timeout so popup opens instantly)
   try {
-    const r = await fetch('http://localhost:8000/health/live', { signal: AbortSignal.timeout(1000) });
-    if (r.ok) {
-      document.getElementById('statusDot').className  = 'dot connected';
-      document.getElementById('statusText').textContent = 'API Connected';
-    } else throw new Error();
+    const { apState } = await chrome.storage.local.get('apState');
+    if (apState) return apState;
+    const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
+    return resp?.state || { running: false, phase: 'idle' };
   } catch {
-    document.getElementById('statusText').textContent = 'Local Mode';
-  }
-
-  // Show profile name
-  const profile = await getProfile();
-  if (profile?.full_name) {
-    document.getElementById('profileName').textContent = profile.full_name;
-    document.getElementById('profileEmail').textContent = profile.email || '';
-  }
-
-  // Show current state
-  const state = await getState();
-  renderState(state);
-
-  // Detect active tab platform
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab) {
-    const url = tab.url || '';
-    let plat = 'Unknown Page';
-    if (url.includes('linkedin.com'))   plat = 'LinkedIn Jobs';
-    else if (url.includes('naukri.com')) plat = 'Naukri';
-    else if (url.includes('indeed.'))   plat = 'Indeed';
-    else if (url.includes('internshala.com')) plat = 'Internshala';
-    else if (url.includes('greenhouse.io')) plat = 'Greenhouse ATS';
-    else if (url.includes('lever.co')) plat = 'Lever ATS';
-    document.getElementById('activePlatform').textContent = plat;
+    return { running: false, phase: 'idle' };
   }
 }
 
 function renderState(state) {
   if (!state) return;
-  const statusEl  = document.getElementById('apStatus');
-  const startBtn  = document.getElementById('btnStart');
-  const stopBtn   = document.getElementById('btnStop');
-  const applied   = state.appliedJobs?.length  || 0;
-  const pending   = state.pendingJobs?.length  || 0;
-  const skipped   = state.skippedJobs?.length  || 0;
+  const statusEl = document.getElementById('apStatus');
+  const startBtn = document.getElementById('btnStart');
+  const stopBtn  = document.getElementById('btnStop');
+  const applied  = state.appliedJobs?.length  || 0;
+  const pending  = state.pendingJobs?.length  || 0;
+  const skipped  = state.skippedJobs?.length  || 0;
 
   if (state.running) {
     statusEl.textContent = state.statusMsg || 'Running...';
     statusEl.style.color = '#10b981';
-    startBtn.style.display = 'none';
-    stopBtn.style.display  = '';
+    if (startBtn) startBtn.style.display = 'none';
+    if (stopBtn)  stopBtn.style.display  = '';
   } else {
-    statusEl.textContent = state.statusMsg || 'Idle — go to a jobs search page and start.';
+    statusEl.textContent = state.statusMsg || 'Idle — navigate to a job search page and start.';
     statusEl.style.color = '';
-    startBtn.style.display = '';
-    stopBtn.style.display  = 'none';
+    if (startBtn) startBtn.style.display = '';
+    if (stopBtn)  stopBtn.style.display  = 'none';
   }
 
-  document.getElementById('statApplied').textContent  = applied;
-  document.getElementById('statPending').textContent  = pending;
-  document.getElementById('statSkipped').textContent  = skipped;
+  const statA = document.getElementById('statApplied');
+  const statP = document.getElementById('statPending');
+  const statS = document.getElementById('statSkipped');
+  if (statA) statA.textContent = applied;
+  if (statP) statP.textContent = pending;
+  if (statS) statS.textContent = skipped;
 
-  if (pending > 0) {
-    document.getElementById('pendingAlert').style.display = '';
-    document.getElementById('pendingCount').textContent = pending;
+  const alertBox = document.getElementById('pendingAlert');
+  const alertCnt = document.getElementById('pendingCount');
+  if (alertBox && alertCnt) {
+    if (pending > 0) {
+      alertBox.style.display = '';
+      alertCnt.textContent = pending;
+    } else {
+      alertBox.style.display = 'none';
+    }
   }
+}
+
+async function detectActiveTab() {
+  try {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs[0];
+    const platEl = document.getElementById('activePlatform');
+    if (!platEl) return tab;
+
+    if (!tab || !tab.url) {
+      platEl.textContent = 'Chrome Tab';
+      return tab;
+    }
+
+    const url = tab.url.toLowerCase();
+    let plat = 'Web Page';
+    if (url.includes('indeed.'))          plat = 'Indeed Jobs';
+    else if (url.includes('linkedin.com')) plat = 'LinkedIn Jobs';
+    else if (url.includes('naukri.com'))   plat = 'Naukri Jobs';
+    else if (url.includes('internshala.')) plat = 'Internshala';
+    else if (url.includes('greenhouse.io')) plat = 'Greenhouse ATS';
+    else if (url.includes('lever.co'))     plat = 'Lever ATS';
+    else if (url.startsWith('chrome://'))  plat = 'Chrome Settings';
+
+    platEl.textContent = plat;
+    return tab;
+  } catch (e) {
+    console.error('detectActiveTab error:', e);
+    const platEl = document.getElementById('activePlatform');
+    if (platEl) platEl.textContent = 'Active Tab';
+    return null;
+  }
+}
+
+async function checkApiHealth() {
+  try {
+    const r = await fetch('http://localhost:8000/health/live', { signal: AbortSignal.timeout(800) });
+    const dot = document.getElementById('statusDot');
+    const txt = document.getElementById('statusText');
+    if (r.ok) {
+      if (dot) dot.className = 'dot connected';
+      if (txt) txt.textContent = 'API Connected';
+    } else {
+      if (txt) txt.textContent = 'Local Standalone';
+    }
+  } catch {
+    const txt = document.getElementById('statusText');
+    if (txt) txt.textContent = 'Local Standalone';
+  }
+}
+
+async function init() {
+  // 1. Detect active tab immediately (0ms UI update)
+  await detectActiveTab();
+
+  // 2. Load profile immediately from storage (no network wait)
+  const profile = await getProfile();
+  const nameEl  = document.getElementById('profileName');
+  const emailEl = document.getElementById('profileEmail');
+  if (nameEl)  nameEl.textContent  = profile?.full_name || 'Kartik Sharma';
+  if (emailEl) emailEl.textContent = profile?.email || '';
+
+  // 3. Load state immediately
+  const state = await getState();
+  renderState(state);
+
+  // 4. Ping API in background (non-blocking)
+  checkApiHealth();
 }
 
 // ── Buttons ───────────────────────────────────────────────────────────────────
 
-document.getElementById('btnStart').addEventListener('click', async () => {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab) return;
+document.getElementById('btnStart')?.addEventListener('click', async () => {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = tabs[0];
+  if (!tab || !tab.id) return;
 
-  const url = tab.url || '';
+  const url = (tab.url || '').toLowerCase();
   const jobSites = ['indeed.', 'linkedin.com', 'naukri.com', 'internshala.com', 'greenhouse.io', 'lever.co'];
-  if (!jobSites.some(s => url.includes(s))) {
-    document.getElementById('apStatus').textContent = '⚠️ Navigate to a job search page first!';
-    document.getElementById('apStatus').style.color = '#f59e0b';
+  const isJob = jobSites.some(s => url.includes(s));
+
+  if (!isJob) {
+    const statusEl = document.getElementById('apStatus');
+    if (statusEl) {
+      statusEl.textContent = '⚠️ Open an Indeed or LinkedIn jobs page first!';
+      statusEl.style.color = '#f59e0b';
+    }
     return;
   }
 
-  let platform = 'generic';
-  if (url.includes('linkedin.com'))   platform = 'linkedin';
+  let platform = 'indeed';
+  if (url.includes('linkedin.com'))    platform = 'linkedin';
   else if (url.includes('naukri.com')) platform = 'naukri';
-  else if (url.includes('indeed.'))   platform = 'indeed';
-  else if (url.includes('internshala.com')) platform = 'internshala';
+  else if (url.includes('internshala.')) platform = 'internshala';
 
   const btn = document.getElementById('btnStart');
-  btn.disabled = true;
-  btn.textContent = '⏳ Starting...';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Starting...';
+  }
 
-  const result = await chrome.runtime.sendMessage({ type: 'START_AUTOPILOT', tabId: tab.id, platform });
+  // Ensure content script is running in the tab before starting
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+  } catch {}
 
-  btn.disabled = false;
-  btn.textContent = '🚀 Start Auto-Pilot';
+  const result = await chrome.runtime.sendMessage({
+    type: 'START_AUTOPILOT',
+    tabId: tab.id,
+    platform,
+  });
+
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = '🚀 Start Auto-Pilot on This Page';
+  }
 
   if (result?.error) {
-    document.getElementById('apStatus').textContent = '❌ ' + result.error;
-    document.getElementById('apStatus').style.color = '#ef4444';
+    const statusEl = document.getElementById('apStatus');
+    if (statusEl) {
+      statusEl.textContent = '❌ ' + result.error;
+      statusEl.style.color = '#ef4444';
+    }
   } else {
     renderState(await getState());
   }
 });
 
-document.getElementById('btnStop').addEventListener('click', async () => {
+document.getElementById('btnStop')?.addEventListener('click', async () => {
   await chrome.runtime.sendMessage({ type: 'STOP_AUTOPILOT' });
   renderState(await getState());
 });
 
-document.getElementById('btnDashboard').addEventListener('click', () => {
+document.getElementById('btnDashboard')?.addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
   window.close();
 });
 
-document.getElementById('btnAutofill').addEventListener('click', async () => {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab) return;
-  const profile = await getProfile();
+document.getElementById('btnAutofill')?.addEventListener('click', async () => {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = tabs[0];
+  if (!tab || !tab.id) return;
+
   const btn = document.getElementById('btnAutofill');
-  btn.textContent = '⏳ Filling...';
-  const result = await chrome.tabs.sendMessage(tab.id, { action: 'autofill', profile });
-  btn.textContent = result?.fieldsFilled > 0 ? `✓ ${result.fieldsFilled} fields` : '🪄 Autofill';
-  setTimeout(() => { btn.textContent = '🪄 Autofill'; }, 2500);
+  if (btn) btn.textContent = '⏳ Filling...';
+
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+    const profile = await getProfile();
+    const result = await chrome.tabs.sendMessage(tab.id, { action: 'fill_form', profile });
+    if (btn) btn.textContent = result?.fieldsFilled > 0 ? `✓ ${result.fieldsFilled} fields` : '🪄 Autofill';
+  } catch {
+    if (btn) btn.textContent = '🪄 Autofill';
+  }
+  setTimeout(() => { if (btn) btn.textContent = '🪄 Autofill'; }, 2500);
 });
 
-// Live refresh every 2s while popup is open
+// Periodic refresh while popup is open
 setInterval(async () => {
   const state = await getState();
   renderState(state);
 }, 2000);
 
+// Initialize
 init();
