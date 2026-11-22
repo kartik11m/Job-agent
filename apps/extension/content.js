@@ -331,42 +331,37 @@ function getJobDetail(platform) {
 function clickApplyBtn(platform) {
   const p = platform || detectPlatform();
 
-  // 1. Check if already applied
-  const alreadyMarkers = [
-    '[aria-label*="Applied" i]',
-    '.applied-status',
-    '[data-testid*="applied" i]',
-    '.jobs-apply-button--applied',
-  ];
-  for (const s of alreadyMarkers) {
-    const el = document.querySelector(s);
-    if (el && el.offsetParent !== null) {
+  // 1. Already applied check
+  const alreadyTexts = ['applied', 'application submitted', 'you applied'];
+  for (const btn of document.querySelectorAll('button, span, div')) {
+    if (btn.offsetParent === null) continue;
+    const t = (btn.innerText || '').toLowerCase().trim();
+    if (alreadyTexts.some(a => t === a || t.startsWith(a))) {
       return { clicked: false, alreadyApplied: true };
     }
   }
 
-  // 2. Platform-specific apply selectors
+  // 2. Build platform selector list
   let selectors = [];
   if (p === 'indeed') {
     selectors = [
-      '#indeedApplyButton',
-      '[data-testid="indeedApplyButton"]',
-      'button.ia-IndeedApplyButton',
-      '.indeed-apply-button',
-      'button[data-tn-element*="applyButton"]',
-      '.jobsearch-IndeedApplyButton-contentWrapper button',
-      '.jobsearch-IndeedApplyButton-buttonContainer button',
-      '#indeedApplyButton button',
-      '[data-testid="indeedApplyButton"] button',
-      'button[aria-label*="Apply now" i]',
-      'a[id*="indeedApply"]',
-      'button[class*="apply" i]:not([disabled])',
+      // "Easily apply" button (most common on Indeed search result pane)
+      'button[class*="IndeedApplyButton"]:not([disabled])',
+      'button[data-testid="indeedApplyButton"]:not([disabled])',
+      '#indeedApplyButton:not([disabled])',
+      '.indeed-apply-widget button:not([disabled])',
+      '.jobsearch-IndeedApplyButton-contentWrapper button:not([disabled])',
+      '[data-tn-element="applyButton"]:not([disabled])',
+      'button[data-tn-element*="apply"]:not([disabled])',
+      // Generic fallbacks
+      'button[aria-label*="apply" i]:not([disabled])',
+      'a[aria-label*="apply" i]',
     ];
   } else if (p === 'linkedin') {
     selectors = [
-      '.jobs-apply-button:not([disabled])',
+      'button.jobs-apply-button:not([disabled])',
       'button[aria-label*="Easy Apply" i]:not([disabled])',
-      '.jobs-s-apply button',
+      '.jobs-s-apply button:not([disabled])',
     ];
   } else if (p === 'naukri') {
     selectors = [
@@ -386,53 +381,52 @@ function clickApplyBtn(platform) {
     selectors = ['button[class*="apply" i]', 'a[class*="apply" i]'];
   }
 
+  // 3. Try selector-based click
   for (const s of selectors) {
     const btn = document.querySelector(s);
-    if (btn && btn.offsetParent !== null && !btn.disabled) {
-      const txt = (btn.innerText || btn.value || '').toLowerCase();
-      if (txt.includes('applied')) {
-        return { clicked: false, alreadyApplied: true };
-      }
+    if (!btn || btn.offsetParent === null || btn.disabled) continue;
+    const txt = (btn.innerText || btn.value || btn.getAttribute('aria-label') || '').toLowerCase();
+    if (txt.includes('applied') || txt.includes('submitted')) return { clicked: false, alreadyApplied: true };
 
-      // Check for external link (e.g. "Apply on company site")
-      const href = btn.getAttribute('href') || btn.closest('a')?.href || '';
-      if (href) {
-        try {
-          const u = new URL(href, location.href);
-          // If it leaves indeed.com/linkedin.com to a 3rd party domain
-          const isInternal = u.hostname.includes(location.hostname) ||
-                             u.hostname.includes('indeed.') ||
-                             u.hostname.includes('smartapply') ||
-                             u.hostname.includes('linkedin.com');
-          if (!isInternal && (txt.includes('company site') || txt.includes('employer site'))) {
-            return { clicked: false, external: true, reason: 'Redirects to external employer site' };
-          }
-        } catch {}
-      }
-
-      btn.scrollIntoView({ behavior: 'instant', block: 'center' });
-      btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      btn.dispatchEvent(new MouseEvent('mouseup',   { bubbles: true, cancelable: true }));
-      btn.click();
-      return { clicked: true, btnText: btn.innerText?.trim() };
+    // Skip if it's clearly an external redirect
+    const href = btn.getAttribute('href') || btn.closest('a')?.href || '';
+    if (href) {
+      try {
+        const u = new URL(href, location.href);
+        const isOwnDomain = u.hostname.includes('indeed.') || u.hostname.includes('linkedin.com') ||
+                            u.hostname.includes(location.hostname) || u.hostname.includes('smartapply');
+        if (!isOwnDomain && (txt.includes('company site') || txt.includes('employer site') || txt.includes('external'))) {
+          return { clicked: false, external: true, reason: 'Redirects to external employer site' };
+        }
+      } catch {}
     }
+
+    btn.scrollIntoView({ behavior: 'instant', block: 'center' });
+    btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    btn.dispatchEvent(new MouseEvent('mouseup',   { bubbles: true, cancelable: true }));
+    btn.click();
+    return { clicked: true, btnText: (btn.innerText || '').trim() };
   }
 
-  // Fallback: search all visible buttons by text content
-  const allButtons = Array.from(document.querySelectorAll('button, a[role="button"]'));
-  for (const btn of allButtons) {
-    if (btn.offsetParent === null || btn.disabled) continue;
-    const txt = (btn.innerText || btn.value || '').trim().toLowerCase();
-    if (txt === 'apply now' || txt === 'easily apply' || txt === 'easy apply' || txt.startsWith('apply now') || txt.startsWith('easily apply')) {
-      btn.scrollIntoView({ behavior: 'instant', block: 'center' });
-      btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      btn.dispatchEvent(new MouseEvent('mouseup',   { bubbles: true, cancelable: true }));
-      btn.click();
-      return { clicked: true, btnText: btn.innerText?.trim() };
-    }
+  // 4. Text-content fallback: scan all visible buttons for apply-related text
+  const applyKeywords = ['easily apply', 'easy apply', 'apply now', 'apply for job', 'quick apply', 'one-click apply', 'apply'];
+  const allBtns = Array.from(document.querySelectorAll('button:not([disabled]), a[role="button"]'));
+  // Sort: shorter text = more likely to be a primary action button
+  allBtns.sort((a, b) => (a.innerText?.length || 99) - (b.innerText?.length || 99));
+  for (const btn of allBtns) {
+    if (btn.offsetParent === null) continue;
+    const txt = (btn.innerText || btn.value || btn.getAttribute('aria-label') || '').trim().toLowerCase();
+    if (!applyKeywords.some(k => txt === k || txt.startsWith(k))) continue;
+    if (txt.includes('applied') || txt.includes('submitted')) return { clicked: false, alreadyApplied: true };
+
+    btn.scrollIntoView({ behavior: 'instant', block: 'center' });
+    btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    btn.dispatchEvent(new MouseEvent('mouseup',   { bubbles: true, cancelable: true }));
+    btn.click();
+    return { clicked: true, btnText: (btn.innerText || '').trim() };
   }
 
-  return { clicked: false, reason: 'No visible Apply button found' };
+  return { clicked: false, reason: 'No visible Apply button found on this job' };
 }
 
 // ─── COMMAND: check_modal_open ────────────────────────────────────────────────
@@ -441,15 +435,28 @@ function checkModalOpen(platform) {
   const p = platform || detectPlatform();
 
   if (p === 'indeed') {
+    // Indeed "Easily apply" shows an overlay/widget — not a standard <dialog>
     const modal = findOne([
+      // The Indeed apply overlay/page
       '.ia-BasePage',
-      '#ia-container',
       '.ia-container',
-      'div[role="dialog"]',
+      '#ia-container',
+      '[class*="IndeedApplyWidget"]',
+      '[class*="indeedApplyWidget"]',
+      // Iframe-based apply widget
       'iframe[name*="indeedapply"]',
-      '.jobsearch-IndeedApplyWidget',
-      '[class*="ia-"] form',
+      'iframe[src*="apply"]',
+      // Role-based dialog
+      'div[role="dialog"]',
+      // Form elements inside a modal/overlay
+      '.jobsearch-IndeedApplyWidget form',
+      // Generic: any visible form with inputs that appeared after clicking Apply
+      'form input[type="text"]:not([style*="display: none"])',
     ]);
+    // Also check: did we navigate to an apply page?
+    if (location.href.includes('/apply') || location.href.includes('smartapply')) {
+      return { open: true };
+    }
     return { open: !!modal };
   }
 
@@ -458,12 +465,13 @@ function checkModalOpen(platform) {
       '.jobs-easy-apply-modal',
       '.artdeco-modal[role="dialog"]',
       '.jobs-apply-form',
+      '[data-test-modal-id="easy-apply-modal"]',
     ]);
     return { open: !!modal };
   }
 
   if (p === 'naukri') {
-    const modal = findOne(['.apply-form-container', '.overlay-container', '#apply-floating-button2']);
+    const modal = findOne(['.apply-form-container', '.overlay-container', '#apply-floating-button2', 'div[class*="apply"]']);
     return { open: !!modal };
   }
 
@@ -472,7 +480,7 @@ function checkModalOpen(platform) {
     return { open: !!modal };
   }
 
-  const hasForm = !!document.querySelector('form input, form textarea, [role="dialog"] input');
+  const hasForm = !!document.querySelector('div[role="dialog"] input, .modal input, form input');
   return { open: hasForm };
 }
 
@@ -609,41 +617,73 @@ function fillForm(profile, savedAnswers, platform) {
 function clickNextOrSubmit(platform) {
   const p = platform || detectPlatform();
 
-  // 1. Submit button check
+  // Helper: click the first visible, enabled button matching selectors
+  function tryClick(selList) {
+    for (const s of selList) {
+      const btn = document.querySelector(s);
+      if (btn && btn.offsetParent !== null && !btn.disabled) {
+        btn.scrollIntoView({ behavior: 'instant', block: 'center' });
+        btn.click();
+        return btn;
+      }
+    }
+    return null;
+  }
+
+  // 1. Submit selectors (checked first)
   const submitSels = [
-    '.ia-continueButton[data-tn-element*="submit"]',
+    // Indeed
+    'button[data-tn-element="submit-apply-button"]',
     'button[data-tn-element*="submit"]',
     'button[aria-label*="Submit application" i]',
-    'button[aria-label*="submit" i][class*="primary" i]',
-    'button.ia-submitButton',
+    'button[aria-label*="submit your application" i]',
+    '.ia-BasePage-footer button[type="submit"]',
+    // LinkedIn
+    'button[aria-label*="Submit application" i]',
+    // Generic
     'button[type="submit"]:not([disabled])',
+    'input[type="submit"]:not([disabled])',
   ];
+  if (tryClick(submitSels)) return { submitted: true };
 
-  for (const s of submitSels) {
-    const btn = document.querySelector(s);
-    if (btn && btn.offsetParent !== null && !btn.disabled) {
+  // 2. Text-based submit search
+  for (const btn of document.querySelectorAll('button:not([disabled]), input[type="submit"]:not([disabled])')) {
+    if (btn.offsetParent === null) continue;
+    const txt = (btn.innerText || btn.value || btn.getAttribute('aria-label') || '').trim().toLowerCase();
+    if (txt === 'submit' || txt === 'submit application' || txt === 'submit your application' ||
+        txt === 'send application' || txt === 'apply' || txt === 'confirm application') {
       btn.scrollIntoView({ behavior: 'instant', block: 'center' });
       btn.click();
       return { submitted: true };
     }
   }
 
-  // 2. Next / Continue button check
+  // 3. Next / Continue selectors
   const nextSels = [
-    '.ia-continueButton',
+    // Indeed
+    'button[data-tn-element="continue-apply-button"]',
     'button[data-tn-element*="continue"]',
     'button[data-tn-element*="next"]',
     'button[aria-label*="Continue to next step" i]',
+    'button[aria-label*="continue" i]:not([disabled])',
+    // LinkedIn
+    'button[aria-label*="Continue to next step" i]',
     'button[aria-label*="Review your application" i]',
     'footer button.artdeco-button--primary:not([disabled])',
+    // Generic
     'button[class*="continue" i]:not([disabled])',
     '#next-button:not([disabled])',
     'button.btn-primary:not([disabled])',
+    'button[class*="next" i]:not([disabled])',
   ];
+  if (tryClick(nextSels)) return { advanced: true };
 
-  for (const s of nextSels) {
-    const btn = document.querySelector(s);
-    if (btn && btn.offsetParent !== null && !btn.disabled) {
+  // 4. Text-based next/continue search
+  for (const btn of document.querySelectorAll('button:not([disabled])')) {
+    if (btn.offsetParent === null) continue;
+    const txt = (btn.innerText || btn.value || btn.getAttribute('aria-label') || '').trim().toLowerCase();
+    if (txt === 'continue' || txt === 'next' || txt === 'next step' || txt === 'review' ||
+        txt === 'review application' || txt === 'proceed' || txt === 'save and continue') {
       btn.scrollIntoView({ behavior: 'instant', block: 'center' });
       btn.click();
       return { advanced: true };

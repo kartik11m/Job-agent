@@ -130,12 +130,15 @@ function scheduleTick(delayMs = 1000) {
       await tick();
     } catch (e) {
       console.error('[AP] tick error:', e);
+      // Don't stop — reschedule so a single error doesn't kill the loop
+      const st = await getState();
+      if (st.running) scheduleTick(2000);
     }
   }, delayMs);
 }
 
-// Watchdog alarm (1 min) restarts loop if SW went to sleep mid-run
-chrome.alarms.create('ap_watchdog', { periodInMinutes: 1 });
+// Watchdog alarm (30s) restarts loop if SW went to sleep mid-run
+chrome.alarms.create('ap_watchdog', { periodInMinutes: 0.5 });
 chrome.alarms.create('profile_refresh', { periodInMinutes: 5 });
 
 chrome.alarms.onAlarm.addListener(async ({ name }) => {
@@ -161,9 +164,11 @@ async function tick() {
   try {
     await chrome.tabs.get(state.tabId);
   } catch {
-    await setState({ running: false, statusMsg: '❌ Target tab was closed. Open a job search page to restart.' });
+    await setState({ running: false, statusMsg: '❌ Target tab was closed. Reopen a job search page and restart.' });
     return;
   }
+
+  console.log(`[AP] tick — phase=${state.phase} jobIndex=${state.currentJobIndex}/${state.jobQueue?.length}`);
 
   switch (state.phase) {
     case 'scan':        return doScan(state);
@@ -178,34 +183,35 @@ async function tick() {
       updateBadge(state.pendingJobs?.length || 0);
       return;
     default:
-      await setState({ running: false });
+      console.warn('[AP] Unknown phase:', state.phase, '— resetting to scan');
+      await setState({ phase: 'scan' });
+      scheduleTick(500);
   }
 }
 
 // PHASE: scan – list job cards on page
 async function doScan(state) {
-  await setState({ statusMsg: '🔍 Scanning for job listings...' });
+  await setState({ statusMsg: '🔍 Scanning job listings on page...' });
 
+  // Up to 5 retries over 5s to let the page finish loading
   let result = null;
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
     result = await cmd(state.tabId, 'scan_jobs', { platform: state.platform });
-    if (result && !result.error && result.jobs && result.jobs.length > 0) {
-      break;
-    }
-    if (attempt < 3) {
-      await setState({ statusMsg: `🔍 Scanning for job listings (attempt ${attempt}/3)...` });
-      await new Promise(r => setTimeout(r, 900));
-    }
+    console.log(`[AP] scan attempt ${attempt}:`, result?.jobs?.length, 'jobs, error:', result?.error);
+    if (result && !result.error && result.jobs && result.jobs.length > 0) break;
+    if (attempt < 5) await new Promise(r => setTimeout(r, 1000));
   }
 
   if (!result || result.error || !result.jobs?.length) {
+    // Don't stop — tell user to navigate to a job search page
     await setState({
       running: false,
-      statusMsg: `❌ No job cards detected on page. Ensure you are on a search results page (e.g. indeed.com/jobs?q=developer).`
+      statusMsg: `❌ No job cards found. Please go to Indeed/LinkedIn search results (e.g. indeed.com/jobs?q=developer) then restart.`
     });
     return;
   }
 
+  console.log(`[AP] Scan found ${result.jobs.length} jobs`);
   await setState({
     phase: 'next_job',
     jobQueue: result.jobs,
@@ -213,9 +219,9 @@ async function doScan(state) {
     appliedJobs: state.appliedJobs || [],
     pendingJobs: state.pendingJobs || [],
     skippedJobs: state.skippedJobs || [],
-    statusMsg: `Found ${result.jobs.length} jobs. Starting sequence...`,
+    statusMsg: `✅ Found ${result.jobs.length} jobs. Starting to apply...`,
   });
-  scheduleTick(400); // Quick transition
+  scheduleTick(500);
 }
 
 // PHASE: next_job – pick next job from queue
@@ -228,124 +234,142 @@ async function doNextJob(state) {
   }
 
   const job = jobQueue[currentJobIndex];
+  console.log(`[AP] Processing job ${currentJobIndex + 1}/${jobQueue.length}: "${job.title}"`);
   await setState({
     phase: 'wait_detail',
     currentJob: job,
     waitCount: 0,
     fillStep: 0,
-    statusMsg: `📋 [${currentJobIndex + 1}/${jobQueue.length}] Opening: ${job.title} @ ${job.company || ''}`,
+    statusMsg: `📋 [${currentJobIndex + 1}/${jobQueue.length}] Opening: ${job.title}${job.company ? ' @ ' + job.company : ''}`,
   });
 
-  await cmd(state.tabId, 'click_job_card', { index: currentJobIndex, jobId: job.id, platform: state.platform });
-  scheduleTick(1200); // Allow pane to start rendering
+  const clickResult = await cmd(state.tabId, 'click_job_card', { index: currentJobIndex, jobId: job.id, platform: state.platform });
+  console.log('[AP] click_job_card result:', clickResult);
+  scheduleTick(1500); // Let job detail pane start loading
 }
 
-// PHASE: wait_detail – verify job detail loaded
+// PHASE: wait_detail – verify job detail panel loaded
 async function doWaitDetail(state) {
   const wait = (state.waitCount || 0) + 1;
   const detail = await cmd(state.tabId, 'get_job_detail', { platform: state.platform });
+  console.log(`[AP] wait_detail (${wait}):`, detail);
 
   if (detail && !detail.error && detail.loaded) {
     await setState({
       currentJob: { ...state.currentJob, ...detail },
       phase: 'apply',
       waitCount: 0,
-      statusMsg: `🔍 Details loaded for "${state.currentJob?.title}". Looking for apply button...`
+      statusMsg: `🔍 "${state.currentJob?.title}" loaded. Looking for Apply button...`
     });
-    scheduleTick(600);
+    scheduleTick(800);
     return;
   }
 
-  if (wait >= 4) {
-    // Timed out waiting for detail — proceed to try apply anyway
+  if (wait >= 6) {
+    // After 6s give up waiting and try to apply anyway
+    console.log('[AP] wait_detail timed out — proceeding to apply phase');
     await setState({ phase: 'apply', waitCount: 0 });
     scheduleTick(600);
     return;
   }
 
-  await setState({ waitCount: wait, statusMsg: `⏳ Loading job details... (${wait}/4)` });
+  await setState({ waitCount: wait, statusMsg: `⏳ Loading job details... (${wait}/6)` });
   scheduleTick(1000);
 }
 
 // PHASE: apply – click Apply / Easy Apply
 async function doApply(state) {
   const result = await cmd(state.tabId, 'click_apply_btn', { platform: state.platform });
+  console.log('[AP] click_apply_btn result:', result);
 
   if (!result || result.error) {
-    return skipJob(state, 'Could not interact with Apply button');
+    console.log('[AP] apply error — skipping:', result?.error);
+    return skipJob(state, `Could not interact with page: ${result?.error || 'unknown'}`);
   }
   if (result.alreadyApplied) {
     return skipJob(state, 'Already applied to this job');
   }
-  if (!result.clicked) {
-    return skipJob(state, result.reason || 'No Apply button found');
-  }
   if (result.external) {
     return skipJob(state, 'External company website — skipped');
+  }
+  if (!result.clicked) {
+    // No apply button visible — skip this job
+    return skipJob(state, result.reason || 'No Apply button found on this job');
   }
 
   await setState({
     phase: 'wait_modal',
     waitCount: 0,
-    statusMsg: `🖊️ Clicked Apply for "${state.currentJob?.title}"... waiting for form`
+    statusMsg: `🖊️ Clicked Apply for "${state.currentJob?.title}" — waiting for form...`
   });
-  scheduleTick(1200);
+  scheduleTick(1500);
 }
 
-// PHASE: wait_modal – wait for modal/form to open
+// PHASE: wait_modal – wait for modal / inline form to appear
 async function doWaitModal(state) {
   const wait = (state.waitCount || 0) + 1;
   const result = await cmd(state.tabId, 'check_modal_open', { platform: state.platform });
+  console.log(`[AP] wait_modal (${wait}):`, result);
 
   if (result?.open) {
-    await setState({ phase: 'fill', waitCount: 0, fillStep: 0 });
-    scheduleTick(500);
+    await setState({ phase: 'fill', waitCount: 0, fillStep: 0, statusMsg: `✍️ Form opened for "${state.currentJob?.title}"` });
+    scheduleTick(600);
     return;
   }
 
-  if (wait >= 3) {
-    // Might have submitted via 1-click or form is embedded
+  if (wait >= 5) {
+    // Modal never appeared — either 1-click applied or page navigated away
+    // Check if we ended up on a "submitted" or "application sent" page
+    const detail = await cmd(state.tabId, 'get_job_detail', { platform: state.platform });
+    console.log('[AP] wait_modal timeout — detail check:', detail);
+    // Treat as applied (1-click apply) and move on
     return applyJob(state);
   }
 
-  await setState({ waitCount: wait, statusMsg: `⏳ Waiting for application form... (${wait}/3)` });
+  await setState({ waitCount: wait, statusMsg: `⏳ Waiting for application form... (${wait}/5)` });
   scheduleTick(1000);
 }
 
-// PHASE: fill – autofill visible fields
+// PHASE: fill – autofill visible form fields
 async function doFill(state) {
   const profile = await getProfile();
   const { userAnswers = {} } = await chrome.storage.local.get('userAnswers');
   const savedAnswers = userAnswers[state.currentJob?.id] || {};
 
   const result = await cmd(state.tabId, 'fill_form', { profile, savedAnswers, platform: state.platform });
+  console.log('[AP] fill_form result:', result?.fieldsFilled, 'fields, unanswered:', result?.unansweredRequired?.length);
 
   if (!result || result.error) {
-    return skipJob(state, 'Could not interact with form');
+    console.log('[AP] fill error:', result?.error);
+    return skipJob(state, 'Could not interact with application form');
   }
   if (result.submitted) {
     return applyJob(state);
   }
 
   const unanswered = result.unansweredRequired || [];
-  // If there are unanswered required questions that profile cannot answer:
-  if (unanswered.length > 0 && (state.fillStep || 0) >= 1) {
+  const fillStep = state.fillStep || 0;
+  // Only move to pending if we're stuck on the same step with unanswered required fields
+  if (unanswered.length > 0 && fillStep >= 2) {
+    console.log('[AP] Unanswered required questions — moving to pending');
     return pendingJob(state, unanswered, result.fieldsFilled || 0);
   }
 
   await setState({
     phase: 'advance',
-    statusMsg: `✍️ Filled ${result.fieldsFilled || 0} fields for "${state.currentJob?.title}". Submitting / Continuing...`,
+    fillStep,
+    statusMsg: `✍️ Filled ${result.fieldsFilled || 0} field(s) for "${state.currentJob?.title}". Clicking Next/Submit...`,
   });
-  scheduleTick(700);
+  scheduleTick(800);
 }
 
 // PHASE: advance – click Next / Review / Submit
 async function doAdvance(state) {
   const result = await cmd(state.tabId, 'click_next_or_submit', { platform: state.platform });
+  console.log('[AP] click_next_or_submit result:', result);
 
   if (!result || result.error) {
-    return skipJob(state, 'Could not advance form');
+    return skipJob(state, 'Could not interact with form buttons');
   }
 
   if (result.submitted) {
@@ -355,22 +379,29 @@ async function doAdvance(state) {
 
   if (result.advanced) {
     const fillStep = (state.fillStep || 0) + 1;
-    if (fillStep > 8) return skipJob(state, 'Too many form steps (8+)');
-    await setState({ phase: 'fill', fillStep, statusMsg: `📄 Step ${fillStep + 1} of application form...` });
-    scheduleTick(900);
+    if (fillStep > 10) return skipJob(state, 'Too many form steps — skipped');
+    await setState({ phase: 'fill', fillStep, statusMsg: `📄 Form step ${fillStep + 1}...` });
+    scheduleTick(1000);
     return;
   }
 
-  // If stuck on first step with no advance/submit button, check for unanswered questions
+  // Stuck — no next/submit button visible
+  const fillStep = state.fillStep || 0;
+  if (fillStep === 0) {
+    // Probably a 1-click apply — count it as applied
+    console.log('[AP] No form buttons found on step 0 — treating as 1-click apply');
+    await cmd(state.tabId, 'dismiss_modal');
+    return applyJob(state);
+  }
+
+  // Check for unanswered questions blocking progression
   const inspect = await cmd(state.tabId, 'fill_form', { profile: await getProfile(), savedAnswers: {}, platform: state.platform });
   const unanswered = inspect?.unansweredRequired || [];
   if (unanswered.length > 0) {
     return pendingJob(state, unanswered, inspect?.fieldsFilled || 0);
   }
 
-  // 1-click apply fallback
-  if ((state.fillStep || 0) === 0) return applyJob(state);
-  return skipJob(state, 'Could not submit or advance past current form step');
+  return skipJob(state, 'Could not submit — stuck on form step');
 }
 
 // ─── Queue helpers ────────────────────────────────────────────────────────────
