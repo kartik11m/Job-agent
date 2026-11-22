@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+.next
+**/.next
+.git
+.github
+__pycache__
+**/__pycache__
+*.pyc
+.env
+.env.local
+.venv
+dist
+build
+.turbo

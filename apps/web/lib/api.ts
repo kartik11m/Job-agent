@@ -276,6 +276,9 @@ export interface ApplicationStats {
   failed: number;
   cancelled: number;
   manual_required: number;
+  interviewing?: number;
+  offered?: number;
+  rejected?: number;
 }
 
 export interface SchedulerStatusResponse {
@@ -648,6 +651,7 @@ export const api = {
   },
   getApplication: (id: string) => request<ApplicationItem>(`/applications/${id}`),
   getApplicationStats: () => request<ApplicationStats>("/applications/stats"),
+  exportApplicationsCsvUrl: () => `${API_BASE}/applications/export`,
   approveApplication: (id: string) =>
     request<ApplicationItem>(`/applications/${id}/approve`, {
       method: "POST",

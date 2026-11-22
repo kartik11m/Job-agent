@@ -39,7 +39,7 @@ services:
       retries: 10
 
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    image: cgr.dev/chainguard/minio:latest
     restart: always
     <<: *logging
     command: ["server", "/data"]
