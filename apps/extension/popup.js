@@ -13,11 +13,8 @@ async function getProfile() {
     const { userProfile, cachedProfile } = await chrome.storage.local.get(['userProfile', 'cachedProfile']);
     if (userProfile?.full_name) return userProfile;
     if (cachedProfile?.full_name) return cachedProfile;
-    const resp = await chrome.runtime.sendMessage({ type: 'GET_PROFILE' });
-    return resp?.profile || DEFAULT_PROFILE;
-  } catch {
-    return DEFAULT_PROFILE;
-  }
+  } catch {}
+  return DEFAULT_PROFILE;
 }
 
 async function getState() {

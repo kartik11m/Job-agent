@@ -66,19 +66,15 @@ async function fetchProfile(timeoutMs = 2000) {
 }
 
 async function getProfile() {
-  const { userProfile, cachedProfile, profileTs } = await chrome.storage.local.get(['userProfile', 'cachedProfile', 'profileTs']);
-  // 1. Explicit user profile saved in extension dashboard
-  if (userProfile && userProfile.full_name) return userProfile;
-
-  // 2. Fresh cached API profile
-  if (cachedProfile && (Date.now() - (profileTs || 0)) < 5 * 60 * 1000) return cachedProfile;
-
-  // 3. Quick ping to backend
-  const apiProfile = await fetchProfile(1500);
-  if (apiProfile) return apiProfile;
-
-  // 4. Stale cache or default profile
-  return cachedProfile || DEFAULT_PROFILE;
+  try {
+    const { userProfile, cachedProfile } = await chrome.storage.local.get(['userProfile', 'cachedProfile']);
+    // 1. Explicit user profile saved in extension dashboard
+    if (userProfile && userProfile.full_name) return userProfile;
+    // 2. Cached API profile
+    if (cachedProfile && cachedProfile.full_name) return cachedProfile;
+  } catch {}
+  // 3. Instant default profile (never blocks or hangs)
+  return DEFAULT_PROFILE;
 }
 
 // ─── State helpers ────────────────────────────────────────────────────────────
