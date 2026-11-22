@@ -27,11 +27,21 @@ async function checkApiConnection() {
 }
 
 async function loadCandidateProfile() {
+  // Try background cache first (faster, avoids race with API startup)
+  try {
+    const resp = await new Promise((resolve) => {
+      chrome.runtime.sendMessage({ type: "GET_PROFILE" }, resolve);
+    });
+    if (resp && resp.profile) {
+      cachedProfile = resp.profile;
+      return;
+    }
+  } catch {}
+
+  // Fallback: direct fetch
   try {
     const res = await fetch(`${API_BASE}/profile`);
-    if (res.ok) {
-      cachedProfile = await res.json();
-    }
+    if (res.ok) cachedProfile = await res.json();
   } catch (err) {
     console.error("Failed to load profile:", err);
   }
