@@ -20,37 +20,48 @@ function renderState(state) {
   const pct     = total > 0 ? Math.round((done / total) * 100) : (applied.length + skipped.length > 0 ? 100 : 0);
 
   // Status text
-  document.getElementById('globalStatus').textContent = state.statusMsg || (state.running ? 'Running...' : 'Idle');
+  const gs = document.getElementById('globalStatus');
+  if (gs) gs.textContent = state.statusMsg || (state.running ? 'Running...' : 'Idle');
 
   // Running banner & Action buttons
   const banner   = document.getElementById('runningBanner');
   const startBtn = document.getElementById('btnStartAP');
   const stopBtn  = document.getElementById('btnStopAP');
+  const bt       = document.getElementById('bannerText');
 
   if (state.running) {
-    banner.classList.remove('hidden');
-    document.getElementById('bannerText').textContent = state.statusMsg || 'Auto-Pilot is actively running...';
-    startBtn.classList.add('hidden');
-    stopBtn.classList.remove('hidden');
+    if (banner) banner.classList.remove('hidden');
+    if (bt) bt.textContent = state.statusMsg || 'Auto-Pilot is actively running...';
+    if (startBtn) startBtn.classList.add('hidden');
+    if (stopBtn) stopBtn.classList.remove('hidden');
   } else {
-    banner.classList.add('hidden');
-    startBtn.classList.remove('hidden');
-    stopBtn.classList.add('hidden');
+    if (banner) banner.classList.add('hidden');
+    if (startBtn) startBtn.classList.remove('hidden');
+    if (stopBtn) stopBtn.classList.add('hidden');
   }
 
   // Stats
-  document.getElementById('statTotal').textContent   = applied.length + pending.length + skipped.length;
-  document.getElementById('statApplied').textContent  = applied.length;
-  document.getElementById('statPending').textContent  = pending.length;
-  document.getElementById('statSkipped').textContent  = skipped.length;
+  const sTot = document.getElementById('statTotal');
+  const sApp = document.getElementById('statApplied');
+  const sPen = document.getElementById('statPending');
+  const sSkp = document.getElementById('statSkipped');
+  if (sTot) sTot.textContent = applied.length + pending.length + skipped.length;
+  if (sApp) sApp.textContent = applied.length;
+  if (sPen) sPen.textContent = pending.length;
+  if (sSkp) sSkp.textContent = skipped.length;
 
   // Progress
-  document.getElementById('progressFill').style.width = pct + '%';
-  document.getElementById('progressPct').textContent   = pct + '%';
-  document.getElementById('progressCurrent').textContent =
-    state.running ? `Processing listing ${done + 1} of ${total}: ${state.currentJob?.title || ''}` :
-    (state.phase === 'idle' || !state.phase) ? 'Ready — open Indeed/LinkedIn search results and click Start Auto-Pilot' :
-    state.statusMsg || 'Idle';
+  const pf = document.getElementById('progressFill');
+  const pp = document.getElementById('progressPct');
+  const pc = document.getElementById('progressCurrent');
+  if (pf) pf.style.width = pct + '%';
+  if (pp) pp.textContent = pct + '%';
+  if (pc) {
+    pc.textContent =
+      state.running ? `Processing listing ${done + 1} of ${total}: ${state.currentJob?.title || ''}` :
+      (state.phase === 'idle' || !state.phase) ? 'Ready — open Indeed/LinkedIn search results and click Start Auto-Pilot' :
+      state.statusMsg || 'Idle';
+  }
 
   if (state.startedAt) {
     document.getElementById('progressStarted').textContent = 'Started: ' + new Date(state.startedAt).toLocaleTimeString();
@@ -209,9 +220,11 @@ document.getElementById('btnSaveProfile').addEventListener('click', async () => 
 
   await chrome.runtime.sendMessage({ type: 'SAVE_PROFILE', profile });
 
-  const notice = document.getElementById('profSaveNotice');
-  notice.style.display = 'inline';
-  setTimeout(() => (notice.style.display = 'none'), 3000);
+  const notice = document.getElementById('profSaveNotice') || document.getElementById('saveNotice');
+  if (notice) {
+    notice.style.display = 'inline';
+    setTimeout(() => { if (notice) notice.style.display = 'none'; }, 3000);
+  }
 });
 
 // ── Event Delegation for Pending Job Actions (No inline onclick) ──────────────

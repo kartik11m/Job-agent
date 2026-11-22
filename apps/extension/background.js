@@ -137,22 +137,32 @@ function scheduleTick(delayMs = 1000) {
   }, delayMs);
 }
 
-// Watchdog alarm (30s) restarts loop if SW went to sleep mid-run
-chrome.alarms.create('ap_watchdog', { periodInMinutes: 0.5 });
-chrome.alarms.create('profile_refresh', { periodInMinutes: 5 });
+// Watchdog alarm (1 min) restarts loop if SW went to sleep mid-run
+try {
+  if (typeof chrome !== 'undefined' && chrome?.alarms?.create) {
+    chrome.alarms.create('ap_watchdog', { periodInMinutes: 1 });
+    chrome.alarms.create('profile_refresh', { periodInMinutes: 5 });
 
-chrome.alarms.onAlarm.addListener(async ({ name }) => {
-  if (name === 'ap_watchdog') {
-    const state = await getState();
-    if (state.running && !_tickTimer) {
-      console.log('[AP] Watchdog waking up loop');
-      scheduleTick(200);
-    }
+    chrome.alarms.onAlarm.addListener(async ({ name }) => {
+      try {
+        if (name === 'ap_watchdog') {
+          const state = await getState();
+          if (state.running && !_tickTimer) {
+            console.log('[AP] Watchdog waking up loop');
+            scheduleTick(200);
+          }
+        }
+        if (name === 'profile_refresh') {
+          fetchProfile(2000);
+        }
+      } catch (err) {
+        console.warn('[AP] onAlarm error:', err);
+      }
+    });
   }
-  if (name === 'profile_refresh') {
-    fetchProfile(2000);
-  }
-});
+} catch (e) {
+  console.warn('[AP] chrome.alarms setup skipped:', e);
+}
 
 // ─── State machine ────────────────────────────────────────────────────────────
 
@@ -592,7 +602,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return {};
   };
 
-  handle().then(r => sendResponse(r)).catch(e => sendResponse({ error: String(e) }));
+  handle()
+    .then(r => { try { sendResponse(r); } catch {} })
+    .catch(e => { try { sendResponse({ error: String(e) }); } catch {} });
   return true;
 });
 
