@@ -189,7 +189,6 @@ def upgrade():
         sa.Column("version_label", sa.String(100), nullable=False, server_default="Primary"),
         sa.Column("extracted_text", sa.Text(), nullable=True),
         sa.Column("parsed_data", JSONB(), nullable=True),
-        sa.Column("embedding", sa.NullType(), nullable=True),  # vector(1536) handled via raw SQL
         sa.Column("status", sa.String(50), nullable=False, server_default="uploaded"),
         sa.Column("is_primary", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column(
@@ -205,7 +204,7 @@ def upgrade():
             server_default=sa.func.now(),
         ),
     )
-    op.execute("ALTER TABLE resumes ALTER COLUMN embedding TYPE vector(1536)")
+    op.execute("ALTER TABLE resumes ADD COLUMN embedding vector(1536)")
     op.create_index("ix_resumes_user_id", "resumes", ["user_id"])
 
     # 7. Audit Logs

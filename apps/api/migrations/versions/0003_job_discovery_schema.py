@@ -63,7 +63,6 @@ def upgrade():
         sa.Column("required_skills", JSONB(), nullable=False, server_default="[]"),
         sa.Column("content_hash", sa.String(64), nullable=False),
         sa.Column("raw_data", JSONB(), nullable=True),
-        sa.Column("embedding", sa.NullType(), nullable=True),
         sa.Column("posted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "created_at",
@@ -79,7 +78,7 @@ def upgrade():
         ),
         sa.UniqueConstraint("source_id", "external_id", name="uq_source_external_id"),
     )
-    op.execute("ALTER TABLE job_listings ALTER COLUMN embedding TYPE vector(1536)")
+    op.execute("ALTER TABLE job_listings ADD COLUMN embedding vector(1536)")
     op.create_index("ix_job_listings_source_id", "job_listings", ["source_id"])
     op.create_index("ix_job_listings_title", "job_listings", ["title"])
     op.create_index("ix_job_listings_company_name", "job_listings", ["company_name"])
