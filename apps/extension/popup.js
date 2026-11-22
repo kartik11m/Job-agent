@@ -16,15 +16,15 @@ async function getState() {
 }
 
 async function init() {
-  // Check API health
+  // Check API health (short 1s timeout so popup opens instantly)
   try {
-    const r = await fetch('http://localhost:8000/health/live', { signal: AbortSignal.timeout(3000) });
+    const r = await fetch('http://localhost:8000/health/live', { signal: AbortSignal.timeout(1000) });
     if (r.ok) {
       document.getElementById('statusDot').className  = 'dot connected';
       document.getElementById('statusText').textContent = 'API Connected';
     } else throw new Error();
   } catch {
-    document.getElementById('statusText').textContent = 'API Offline';
+    document.getElementById('statusText').textContent = 'Local Mode';
   }
 
   // Show profile name

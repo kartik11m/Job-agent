@@ -1,6 +1,6 @@
 /**
  * Job Agent — Auto-Pilot Dashboard Controller
- * Reads live state from background service worker + chrome.storage.local
+ * 100% CSP Compliant — No inline event handlers
  */
 
 let currentTab = 'applied';
@@ -10,25 +10,26 @@ let currentTab = 'applied';
 function renderState(state) {
   if (!state) return;
 
-  const applied  = state.appliedJobs  || [];
-  const pending  = state.pendingJobs  || [];
-  const skipped  = state.skippedJobs  || [];
-  const queue    = state.jobQueue     || [];
-  const idx      = state.currentJobIndex || 0;
-  const total    = queue.length;
-  const done     = Math.min(idx, total);
-  const pct      = total > 0 ? Math.round((done / total) * 100) : (applied.length + skipped.length > 0 ? 100 : 0);
+  const applied = state.appliedJobs  || [];
+  const pending = state.pendingJobs  || [];
+  const skipped = state.skippedJobs  || [];
+  const queue   = state.jobQueue     || [];
+  const idx     = state.currentJobIndex || 0;
+  const total   = queue.length;
+  const done    = Math.min(idx, total);
+  const pct     = total > 0 ? Math.round((done / total) * 100) : (applied.length + skipped.length > 0 ? 100 : 0);
 
   // Status text
   document.getElementById('globalStatus').textContent = state.statusMsg || (state.running ? 'Running...' : 'Idle');
 
-  // Running banner
-  const banner = document.getElementById('runningBanner');
+  // Running banner & Action buttons
+  const banner   = document.getElementById('runningBanner');
   const startBtn = document.getElementById('btnStartAP');
   const stopBtn  = document.getElementById('btnStopAP');
+
   if (state.running) {
     banner.classList.remove('hidden');
-    document.getElementById('bannerText').textContent = state.statusMsg || 'Auto-Pilot is running...';
+    document.getElementById('bannerText').textContent = state.statusMsg || 'Auto-Pilot is actively running...';
     startBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
   } else {
@@ -47,12 +48,12 @@ function renderState(state) {
   document.getElementById('progressFill').style.width = pct + '%';
   document.getElementById('progressPct').textContent   = pct + '%';
   document.getElementById('progressCurrent').textContent =
-    state.running ? `Processing job ${done}/${total}` :
-    (state.phase === 'idle' || !state.phase) ? 'Ready — click Start Auto-Pilot on a jobs search page' :
+    state.running ? `Processing listing ${done + 1} of ${total}: ${state.currentJob?.title || ''}` :
+    (state.phase === 'idle' || !state.phase) ? 'Ready — open Indeed/LinkedIn search results and click Start Auto-Pilot' :
     state.statusMsg || 'Idle';
+
   if (state.startedAt) {
-    document.getElementById('progressStarted').textContent =
-      'Started ' + new Date(state.startedAt).toLocaleTimeString();
+    document.getElementById('progressStarted').textContent = 'Started: ' + new Date(state.startedAt).toLocaleTimeString();
   }
 
   // Tab badges
@@ -66,7 +67,7 @@ function renderState(state) {
   renderSkipped(skipped);
 }
 
-// ── Applied list ──────────────────────────────────────────────────────────────
+// ── Applied List ──────────────────────────────────────────────────────────────
 
 function renderApplied(jobs) {
   const list  = document.getElementById('appliedList');
@@ -78,19 +79,22 @@ function renderApplied(jobs) {
     return;
   }
   empty.classList.add('hidden');
+
   list.innerHTML = jobs.map(j => `
     <div class="job-card">
       <div class="job-icon">✅</div>
       <div class="job-info">
         <div class="job-title">${esc(j.title || 'Unknown Job')}</div>
-        <div class="job-sub">${esc(j.company || '')}${j.appliedAt ? ' • Applied at ' + new Date(j.appliedAt).toLocaleTimeString() : ''}</div>
+        <div class="job-sub">
+          ${esc(j.company || 'Direct')} • Applied ${j.appliedAt ? new Date(j.appliedAt).toLocaleTimeString() : 'just now'}
+        </div>
       </div>
-      ${j.url ? `<a href="${esc(j.url)}" target="_blank" class="btn btn-ghost" style="font-size:11px;padding:5px 10px;">View ↗</a>` : ''}
+      ${j.url ? `<a href="${esc(j.url)}" target="_blank" class="btn btn-ghost" style="font-size:11px; padding:5px 12px;">View ↗</a>` : ''}
     </div>
   `).join('');
 }
 
-// ── Pending list (with inline Q&A forms) ─────────────────────────────────────
+// ── Pending List (with Q&A form) ──────────────────────────────────────────────
 
 function renderPending(jobs) {
   const list  = document.getElementById('pendingList');
@@ -102,75 +106,52 @@ function renderPending(jobs) {
     return;
   }
   empty.classList.add('hidden');
+
   list.innerHTML = jobs.map((j, ji) => `
-    <div class="job-card" id="pending-card-${ji}" style="flex-direction:column;align-items:stretch;">
-      <div style="display:flex;align-items:flex-start;gap:14px;">
+    <div class="job-card" id="pending-card-${ji}" style="flex-direction:column; align-items:stretch;">
+      <div style="display:flex; align-items:flex-start; gap:14px;">
         <div class="job-icon">⏸️</div>
         <div class="job-info">
           <div class="job-title">${esc(j.title || 'Unknown Job')}</div>
-          <div class="job-sub">${esc(j.company || '')}${j.addedAt ? ' • Paused at ' + new Date(j.addedAt).toLocaleTimeString() : ''}</div>
-          <div class="job-reason">🤖 Needs ${j.questions?.length || 1} answer(s) before applying</div>
+          <div class="job-sub">${esc(j.company || '')} • Paused: needs required answers</div>
+          <div class="job-reason">Needs ${j.questions?.length || 1} answer(s) to submit</div>
         </div>
-        ${j.url ? `<a href="${esc(j.url)}" target="_blank" class="btn btn-ghost" style="font-size:11px;padding:5px 10px;flex-shrink:0;">View Job ↗</a>` : ''}
+        ${j.url ? `<a href="${esc(j.url)}" target="_blank" class="btn btn-ghost" style="font-size:11px; padding:5px 10px; flex-shrink:0;">View Job ↗</a>` : ''}
       </div>
+
       <div class="pending-questions">
-        <div style="font-size:13px;font-weight:700;margin-bottom:12px;color:var(--warning);">📝 Answer these to continue applying:</div>
+        <div style="font-size:13px; font-weight:700; margin-bottom:12px; color:var(--warning);">
+          📝 Fill in answers to complete this application:
+        </div>
         ${(j.questions || []).map((q, qi) => `
           <div class="q-group">
             <div class="q-label">${esc(q.label)}</div>
             ${q.type === 'select' || q.options?.length > 0
-              ? `<select class="q-input" data-ji="${ji}" data-qi="${qi}">
-                   <option value="">— Select —</option>
+              ? `<select class="q-input" data-ji="${ji}" data-label="${esc(q.label)}">
+                   <option value="">— Select an answer —</option>
                    ${(q.options || []).map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}
                  </select>`
-              : `<input class="q-input" type="text" placeholder="Your answer..." data-ji="${ji}" data-qi="${qi}" />`
+              : `<input class="q-input" type="text" placeholder="Your answer..." data-ji="${ji}" data-label="${esc(q.label)}" />`
             }
           </div>
         `).join('')}
-        <div style="display:flex;gap:10px;margin-top:8px;">
-          <button class="save-btn" onclick="saveAnswers(${ji}, '${esc(j.id)}')">💾 Save & Queue for Retry →</button>
-          <button class="btn btn-ghost" style="font-size:11px;padding:5px 12px;" onclick="skipPending('${esc(j.id)}')">Skip this job</button>
+        <div style="display:flex; gap:10px; margin-top:10px;">
+          <button class="btn btn-warning btn-save-pending" data-ji="${ji}" data-jobid="${esc(j.id)}">
+            💾 Save & Apply Now →
+          </button>
+          <button class="btn btn-ghost btn-skip-pending" data-jobid="${esc(j.id)}" style="font-size:11px; padding:6px 12px;">
+            Skip this job
+          </button>
         </div>
-        <div id="pending-saved-${ji}" style="color:var(--success);font-size:12px;margin-top:6px;display:none;">✓ Saved! This job will be retried next time Auto-Pilot runs.</div>
+        <div id="pending-saved-${ji}" style="color:var(--success); font-size:12px; margin-top:8px; display:none;">
+          ✓ Answers saved! Retrying application...
+        </div>
       </div>
     </div>
   `).join('');
 }
 
-function saveAnswers(ji, jobId) {
-  const answers = {};
-  document.querySelectorAll(`[data-ji="${ji}"]`).forEach(el => {
-    const qi = el.dataset.qi;
-    // Find label
-    const lbl = el.closest('.q-group')?.querySelector('.q-label')?.textContent?.trim();
-    if (lbl && el.value) answers[lbl] = el.value;
-  });
-
-  chrome.runtime.sendMessage({
-    type: 'SAVE_ANSWERS',
-    jobId,
-    answers,
-    tabId: null, // background will find active indeed tab
-    platform: null,
-  }).then(() => {
-    const notice = document.getElementById(`pending-saved-${ji}`);
-    if (notice) notice.style.display = 'block';
-  });
-}
-
-function skipPending(jobId) {
-  if (!confirm('Skip this pending job? It will be moved to the skipped list.')) return;
-  chrome.storage.local.get('apState').then(({ apState }) => {
-    if (!apState) return;
-    const job = (apState.pendingJobs || []).find(j => j.id === jobId);
-    if (!job) return;
-    const pending = (apState.pendingJobs || []).filter(j => j.id !== jobId);
-    const skipped = [...(apState.skippedJobs || []), { ...job, reason: 'Skipped by user from dashboard' }];
-    chrome.storage.local.set({ apState: { ...apState, pendingJobs: pending, skippedJobs: skipped } }).then(loadState);
-  });
-}
-
-// ── Skipped list ──────────────────────────────────────────────────────────────
+// ── Skipped List ──────────────────────────────────────────────────────────────
 
 function renderSkipped(jobs) {
   const list  = document.getElementById('skippedList');
@@ -182,65 +163,138 @@ function renderSkipped(jobs) {
     return;
   }
   empty.classList.add('hidden');
+
   list.innerHTML = jobs.map(j => `
     <div class="job-card">
-      <div class="job-icon" style="opacity:0.5;">⏭️</div>
+      <div class="job-icon" style="opacity:0.4;">⏭️</div>
       <div class="job-info">
-        <div class="job-title" style="opacity:0.75;">${esc(j.title || 'Unknown Job')}</div>
+        <div class="job-title" style="opacity:0.8;">${esc(j.title || 'Unknown Job')}</div>
         <div class="job-sub">${esc(j.company || '')}</div>
-        <div class="job-reason">Reason: ${esc(j.reason || 'Unknown')}</div>
+        <div class="job-reason">Reason: ${esc(j.reason || 'Skipped')}</div>
       </div>
-      ${j.url ? `<a href="${esc(j.url)}" target="_blank" class="btn btn-ghost" style="font-size:11px;padding:5px 10px;">View ↗</a>` : ''}
+      ${j.url ? `<a href="${esc(j.url)}" target="_blank" class="btn btn-ghost" style="font-size:11px; padding:5px 10px;">View ↗</a>` : ''}
     </div>
   `).join('');
 }
 
-// ─── Load state from background ──────────────────────────────────────────────
+// ── Profile Editor ────────────────────────────────────────────────────────────
 
-async function loadState() {
-  try {
-    const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
-    if (resp?.state) renderState(resp.state);
-  } catch (e) {
-    // Fallback: read directly from storage
-    const { apState } = await chrome.storage.local.get('apState');
-    if (apState) renderState(apState);
-  }
+async function loadProfileEditor() {
+  const resp = await chrome.runtime.sendMessage({ type: 'GET_PROFILE' });
+  const p = resp?.profile || {};
+
+  document.getElementById('profFullName').value = p.full_name || '';
+  document.getElementById('profEmail').value    = p.email || '';
+  document.getElementById('profPhone').value    = p.phone || '';
+  document.getElementById('profLocation').value = p.current_location || '';
+  document.getElementById('profExpYears').value = p.years_of_experience || 3;
+  document.getElementById('profNotice').value   = p.notice_period_days !== undefined ? p.notice_period_days : 15;
+  document.getElementById('profLinkedIn').value = p.linkedin_url || '';
+  document.getElementById('profGitHub').value   = p.github_url || '';
+  document.getElementById('profPortfolio').value= p.portfolio_url || '';
 }
 
-// Listen for live state updates from background
-chrome.runtime.onMessage.addListener((msg) => {
-  if (msg.type === 'AP_STATE') renderState(msg.state);
+document.getElementById('btnSaveProfile').addEventListener('click', async () => {
+  const profile = {
+    full_name: document.getElementById('profFullName').value.trim(),
+    email: document.getElementById('profEmail').value.trim(),
+    phone: document.getElementById('profPhone').value.trim(),
+    current_location: document.getElementById('profLocation').value.trim(),
+    years_of_experience: parseInt(document.getElementById('profExpYears').value) || 3,
+    notice_period_days: parseInt(document.getElementById('profNotice').value) || 15,
+    linkedin_url: document.getElementById('profLinkedIn').value.trim(),
+    github_url: document.getElementById('profGitHub').value.trim(),
+    portfolio_url: document.getElementById('profPortfolio').value.trim(),
+  };
+
+  await chrome.runtime.sendMessage({ type: 'SAVE_PROFILE', profile });
+
+  const notice = document.getElementById('profSaveNotice');
+  notice.style.display = 'inline';
+  setTimeout(() => (notice.style.display = 'none'), 3000);
 });
 
-// ─── Tab switching ────────────────────────────────────────────────────────────
+// ── Event Delegation for Pending Job Actions (No inline onclick) ──────────────
+
+document.addEventListener('click', async (e) => {
+  // Save & Apply Now clicked
+  const saveBtn = e.target.closest('.btn-save-pending');
+  if (saveBtn) {
+    const ji = saveBtn.dataset.ji;
+    const jobId = saveBtn.dataset.jobid;
+
+    const answers = {};
+    document.querySelectorAll(`[data-ji="${ji}"]`).forEach(input => {
+      const label = input.dataset.label;
+      if (label && input.value) answers[label] = input.value;
+    });
+
+    saveBtn.disabled = true;
+    saveBtn.textContent = '⏳ Retrying...';
+
+    // Find any open indeed/linkedin tab
+    const tabs = await chrome.tabs.query({});
+    const jobTab = tabs.find(t => isJobSite(t.url));
+
+    await chrome.runtime.sendMessage({
+      type: 'SAVE_ANSWERS',
+      jobId,
+      answers,
+      tabId: jobTab?.id,
+    });
+
+    const notice = document.getElementById(`pending-saved-${ji}`);
+    if (notice) notice.style.display = 'block';
+    setTimeout(loadState, 1000);
+    return;
+  }
+
+  // Skip pending job clicked
+  const skipBtn = e.target.closest('.btn-skip-pending');
+  if (skipBtn) {
+    const jobId = skipBtn.dataset.jobid;
+    const { apState } = await chrome.storage.local.get('apState');
+    if (!apState) return;
+
+    const job = (apState.pendingJobs || []).find(j => j.id === jobId);
+    const pending = (apState.pendingJobs || []).filter(j => j.id !== jobId);
+    const skipped = [...(apState.skippedJobs || []), { ...job, reason: 'Skipped from dashboard' }];
+
+    await chrome.storage.local.set({ apState: { ...apState, pendingJobs: pending, skippedJobs: skipped } });
+    loadState();
+  }
+});
+
+// ── Tab Navigation ────────────────────────────────────────────────────────────
 
 document.querySelectorAll('.tab').forEach(btn => {
   btn.addEventListener('click', () => {
     currentTab = btn.dataset.tab;
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
     btn.classList.add('active');
-    ['applied', 'pending', 'skipped'].forEach(t => {
-      document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== currentTab);
+
+    ['applied', 'pending', 'skipped', 'profile'].forEach(t => {
+      const el = document.getElementById(`tab-${t}`);
+      if (el) el.classList.toggle('hidden', t !== currentTab);
     });
+
+    if (currentTab === 'profile') loadProfileEditor();
   });
 });
 
-// ─── Buttons ──────────────────────────────────────────────────────────────────
+// ── Global Header Buttons ─────────────────────────────────────────────────────
 
 document.getElementById('btnStartAP').addEventListener('click', async () => {
-  // Find an active Indeed/LinkedIn tab
   const tabs = await chrome.tabs.query({ active: true });
   let jobTab = tabs[0];
 
-  // If current tab isn't a job site, look for one
   if (!jobTab || !isJobSite(jobTab.url)) {
-    const jobTabs = await chrome.tabs.query({});
-    jobTab = jobTabs.find(t => isJobSite(t.url));
+    const allTabs = await chrome.tabs.query({});
+    jobTab = allTabs.find(t => isJobSite(t.url));
   }
 
   if (!jobTab) {
-    alert('Please open a job search results page first:\n• indeed.com/jobs?q=developer\n• linkedin.com/jobs/search\n• naukri.com/...\n\nThen come back and click Start Auto-Pilot.');
+    alert('Please open an Indeed or LinkedIn job search page first:\n• indeed.com/jobs?q=developer\n• in.indeed.com/jobs?q=developer\n• linkedin.com/jobs/search\n\nThen click Start Auto-Pilot.');
     return;
   }
 
@@ -249,7 +303,7 @@ document.getElementById('btnStartAP').addEventListener('click', async () => {
   btn.disabled = true;
   btn.textContent = '⏳ Starting...';
 
-  const result = await chrome.runtime.sendMessage({
+  const res = await chrome.runtime.sendMessage({
     type: 'START_AUTOPILOT',
     tabId: jobTab.id,
     platform,
@@ -258,11 +312,10 @@ document.getElementById('btnStartAP').addEventListener('click', async () => {
   btn.disabled = false;
   btn.textContent = '🚀 Start Auto-Pilot';
 
-  if (result?.error) {
-    alert('Error: ' + result.error);
+  if (res?.error) {
+    alert('Error: ' + res.error);
   } else {
-    // Switch to that tab so user can see it
-    await chrome.tabs.update(jobTab.id, { active: true });
+    chrome.tabs.update(jobTab.id, { active: true });
     loadState();
   }
 });
@@ -272,45 +325,48 @@ document.getElementById('btnStopAP').addEventListener('click', async () => {
   loadState();
 });
 
-document.getElementById('btnRefresh').addEventListener('click', async () => {
-  const btn = document.getElementById('btnRefresh');
-  btn.disabled = true;
-  btn.textContent = '⏳ Refreshing...';
-  await chrome.runtime.sendMessage({ type: 'FORCE_REFRESH' });
-  btn.disabled = false;
-  btn.textContent = '🔄 Refresh Profile';
-  loadState();
+document.getElementById('btnOpenApp').addEventListener('click', () => {
+  window.open('http://localhost:3000', '_blank');
 });
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ── State Loader & Live Updates ───────────────────────────────────────────────
+
+async function loadState() {
+  try {
+    const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
+    if (resp?.state) renderState(resp.state);
+  } catch {
+    const { apState } = await chrome.storage.local.get('apState');
+    if (apState) renderState(apState);
+  }
+}
+
+chrome.runtime.onMessage.addListener(msg => {
+  if (msg.type === 'AP_STATE') renderState(msg.state);
+});
+
+setInterval(loadState, 2000);
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function esc(str) {
   return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 function isJobSite(url = '') {
-  return url.includes('indeed.') || url.includes('linkedin.com/jobs') ||
+  return url.includes('indeed.') || url.includes('linkedin.com') ||
          url.includes('naukri.com') || url.includes('internshala.com') ||
          url.includes('greenhouse.io') || url.includes('lever.co');
 }
 
 function detectPlatformFromUrl(url = '') {
-  if (url.includes('linkedin.com'))   return 'linkedin';
-  if (url.includes('naukri.com'))     return 'naukri';
-  if (url.includes('indeed.'))        return 'indeed';
+  if (url.includes('linkedin.com'))    return 'linkedin';
+  if (url.includes('naukri.com'))      return 'naukri';
+  if (url.includes('indeed.'))         return 'indeed';
   if (url.includes('internshala.com')) return 'internshala';
-  if (url.includes('greenhouse.io'))  return 'greenhouse';
-  if (url.includes('lever.co'))       return 'lever';
   return 'generic';
 }
 
-// ─── Auto-refresh every 3s while running ─────────────────────────────────────
-
-setInterval(async () => {
-  const { apState } = await chrome.storage.local.get('apState');
-  if (apState) renderState(apState);
-}, 3000);
-
-// ─── Init ─────────────────────────────────────────────────────────────────────
-
+// ── Initialize ────────────────────────────────────────────────────────────────
 loadState();
+loadProfileEditor();
