@@ -3,20 +3,15 @@
  * Instant 0ms load, non-blocking UI, resilient tab detection across windows
  */
 
-const DEFAULT_PROFILE = {
-  full_name: "Kartik Sharma",
-  email: "kartik.dev@example.com"
-};
-
 let _detectedTab = null;
 
 async function getProfile() {
   try {
     const { userProfile, cachedProfile } = await chrome.storage.local.get(['userProfile', 'cachedProfile']);
-    if (userProfile?.full_name) return userProfile;
-    if (cachedProfile?.full_name) return cachedProfile;
+    if (userProfile?.full_name && userProfile.email !== 'kartik.dev@example.com') return userProfile;
+    if (cachedProfile?.full_name && cachedProfile.email !== 'kartik.dev@example.com') return cachedProfile;
   } catch {}
-  return DEFAULT_PROFILE;
+  return null;
 }
 
 async function getState() {
@@ -37,6 +32,7 @@ function renderState(state) {
   const pending  = state.pendingJobs?.length  || 0;
   const skipped  = state.skippedJobs?.length  || 0;
   const isCaptcha = state.phase === 'paused_captcha';
+  const isManualReview = state.phase === 'paused_manual';
 
   const captchaAlert = document.getElementById('captchaAlert');
   if (captchaAlert) {
@@ -58,7 +54,16 @@ function renderState(state) {
     if (startBtn) {
       startBtn.style.display = '';
       startBtn.disabled = false;
-      startBtn.textContent = '✅ Verified — Submit & Resume';
+      startBtn.textContent = '↻ Retry Current Application';
+      startBtn.className = 'btn btn-warning mb8';
+    }
+    if (stopBtn) stopBtn.style.display = 'none';
+  } else if (isManualReview) {
+    if (statusEl) { statusEl.textContent = state.statusMsg; statusEl.style.color = '#f59e0b'; }
+    if (startBtn) {
+      startBtn.style.display = '';
+      startBtn.disabled = false;
+      startBtn.textContent = '↻ Retry Current Application';
       startBtn.className = 'btn btn-warning mb8';
     }
     if (stopBtn) stopBtn.style.display = 'none';
@@ -199,8 +204,10 @@ async function init() {
   const profile = await getProfile();
   const nameEl  = document.getElementById('profileName');
   const emailEl = document.getElementById('profileEmail');
-  if (nameEl)  nameEl.textContent  = profile?.full_name || 'Kartik Sharma';
-  if (emailEl) emailEl.textContent = profile?.email || 'kartik.dev@example.com';
+  const avatarEl = document.getElementById('profileAvatar');
+  if (nameEl)  nameEl.textContent  = profile?.full_name || 'Profile not configured';
+  if (emailEl) emailEl.textContent = profile?.email || 'Add verified details in the dashboard';
+  if (avatarEl) avatarEl.textContent = profile?.full_name?.trim()?.[0]?.toUpperCase() || '?';
 
   // 3. Load state immediately
   const state = await getState();
@@ -218,7 +225,7 @@ document.getElementById('btnStart')?.addEventListener('click', async () => {
   const statusEl = document.getElementById('apStatus');
 
   const currentState = await getState();
-  if (currentState.phase === 'paused_captcha') {
+  if (currentState.phase === 'paused_captcha' || currentState.phase === 'paused_manual') {
     if (btn) {
       btn.disabled = true;
       btn.textContent = '⏳ Submitting...';

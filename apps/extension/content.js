@@ -12,6 +12,49 @@
 function $(sel, root = document) { return root.querySelector(sel); }
 function $$(sel, root = document) { return Array.from(root.querySelectorAll(sel)); }
 
+function getExtensionRuntime() {
+  try {
+    return typeof chrome !== 'undefined' && chrome.runtime?.id ? chrome.runtime : null;
+  } catch {
+    return null;
+  }
+}
+
+function showContextRefreshNotice() {
+  const status = document.getElementById('ja-dock-status');
+  const dock = document.getElementById('ja-dock');
+  const apBtn = document.getElementById('ja-dock-ap');
+  const resumeBtn = document.getElementById('ja-dock-resume');
+  const stopBtn = document.getElementById('ja-dock-stop');
+  if (status) {
+    status.textContent = 'Extension reloaded — refresh this tab to reconnect.';
+    status.style.color = '#f59e0b';
+  }
+  if (apBtn) apBtn.style.display = 'none';
+  if (resumeBtn) resumeBtn.style.display = 'none';
+  if (stopBtn) stopBtn.style.display = 'none';
+  if (dock) dock.style.borderColor = 'rgba(245,158,11,0.9)';
+}
+
+function sendExtensionMessage(message) {
+  const runtime = getExtensionRuntime();
+  if (!runtime) {
+    showContextRefreshNotice();
+    return Promise.resolve(null);
+  }
+  try {
+    return Promise.resolve(runtime.sendMessage(message)).catch(error => {
+      if (/extension context invalidated|context.*invalidated/i.test(String(error?.message || error))) {
+        showContextRefreshNotice();
+      }
+      return null;
+    });
+  } catch (error) {
+    showContextRefreshNotice();
+    return Promise.resolve(null);
+  }
+}
+
 function findOne(selectors, root = document) {
   for (const s of selectors) {
     try {
@@ -80,10 +123,28 @@ function detectPlatform() {
   if (h.includes('linkedin.com'))    return 'linkedin';
   if (h.includes('naukri.com'))      return 'naukri';
   if (h.includes('indeed.'))         return 'indeed';
-  if (h.includes('internshala.com')) return 'internshala';
+  if (/(^|\.)internshala\.com$/i.test(h) && !/(^|\.)trainings\.internshala\.com$/i.test(h)) return 'internshala';
   if (h.includes('greenhouse.io'))   return 'greenhouse';
   if (h.includes('lever.co'))        return 'lever';
   return 'generic';
+}
+
+function getInternshalaDetailInfo() {
+  if (!/\/internship\/detail\//i.test(location.pathname)) return null;
+  const titleEl = findOne(['.profile_on_detail_page', '.detail_view .profile', '.detail_body .profile', 'h1', 'h2', '[role="heading"]', '[class*="internship-title" i]', '[class*="job-title" i]']) ||
+    $$('h1, h2, h3, [role="heading"]').find(el => {
+      const text = el.innerText?.trim() || '';
+      return isVisible(el) && text.length > 3 && text.length < 180 && /\b(internship|intern|job)\b/i.test(text) && !/about the|who can apply|perks|requirements/i.test(text);
+    });
+  const companyEl = findOne(['a[href*="/company/"]', '.company_name', '[class*="company_name"]']);
+  if (!titleEl) return null;
+  return {
+    index: 0,
+    id: location.pathname.split('/').filter(Boolean).pop() || 'current_internship',
+    title: titleEl.innerText.trim(),
+    company: companyEl?.innerText?.trim() || '',
+    url: location.href,
+  };
 }
 
 // ─── COMMAND: scan_jobs ───────────────────────────────────────────────────────
@@ -215,16 +276,19 @@ function scanJobs(platform) {
   }
 
   if (p === 'internshala') {
+    const detailJob = getInternshalaDetailInfo();
+    if (detailJob) return { jobs: [detailJob] };
     const cards = $$('.internship_meta, .individual_internship');
-    return {
-      jobs: cards.slice(0, 25).map((el, i) => ({
+    const jobs = cards.slice(0, 25).map((el, i) => ({
         index: i,
         id: el.id || `is_${i}`,
-        title: (el.querySelector('.profile, .heading_4_5')?.innerText || `Internship ${i + 1}`).trim(),
-        company: (el.querySelector('.company_name, .heading_6')?.innerText || '').trim(),
-        url: el.querySelector('a.view_detail_button')?.href || location.href,
-      }))
-    };
+        title: (el.querySelector('.profile, .heading_4_5, [class*="profile"]')?.innerText || `Internship ${i + 1}`).trim(),
+        company: (el.querySelector('.company_name, .heading_6, [class*="company_name"]')?.innerText || '').trim(),
+        url: el.querySelector('a.view_detail_button, a[href*="/internship/detail/"]')?.href || location.href,
+      }));
+    if (jobs.length) return { jobs };
+
+    return { jobs: [] };
   }
 
   return { jobs: [] };
@@ -366,8 +430,15 @@ function getJobDetail(platform) {
   }
 
   if (p === 'internshala') {
-    const titleEl = findOne(['.profile_on_detail_page, .heading_4_5, h1']);
-    return { loaded: !!titleEl, title: titleEl?.innerText?.trim(), url: location.href };
+    const detail = getInternshalaDetailInfo();
+    const apply = findOne(['#top_easy_apply_button', '#easy_apply_button', 'button[id*="easy_apply" i]', 'a[id*="easy_apply" i]']);
+    return {
+      loaded: !!detail || isVisible(apply),
+      title: detail?.title || document.title.replace(/\s*[-|].*$/, '').trim(),
+      company: detail?.company || '',
+      hasApplyBtn: isVisible(apply),
+      url: location.href,
+    };
   }
 
   return { loaded: true };
@@ -377,6 +448,20 @@ function getJobDetail(platform) {
 
 function clickApplyBtn(platform) {
   const p = platform || detectPlatform();
+  const controlText = el => [el?.innerText, el?.textContent, el?.value, el?.getAttribute?.('aria-label'), el?.getAttribute?.('title')]
+    .filter(Boolean).join(' ').toLowerCase().replace(/\s+/g, ' ').trim();
+  const hasVisibleBox = el => {
+    if (!el) return false;
+    const style = window.getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+  };
+
+  if (p === 'internshala') {
+    const internshalaApplied = Array.from(document.querySelectorAll('#top_easy_apply_button, #easy_apply_button, button, a[role="button"]'))
+      .find(el => hasVisibleBox(el) && /\balready\s+applied\b/i.test(controlText(el)));
+    if (internshalaApplied) return { clicked: false, alreadyApplied: true };
+  }
 
   // 1. Check if already applied
   const alreadyMarkers = [
@@ -389,6 +474,29 @@ function clickApplyBtn(platform) {
     const el = document.querySelector(s);
     if (isVisible(el)) {
       return { clicked: false, alreadyApplied: true };
+    }
+  }
+
+  if (p === 'internshala') {
+    const directApply = findOne(['#top_easy_apply_button', '#easy_apply_button', 'button[id*="easy_apply" i]', 'a[id*="easy_apply" i]']);
+    if (hasVisibleBox(directApply) && !directApply.disabled && directApply.getAttribute('aria-disabled') !== 'true') {
+      directApply.scrollIntoView({ behavior: 'instant', block: 'center' });
+      safeClick(directApply);
+      return { clicked: true, btnText: controlText(directApply), selector: 'internshala-apply-button' };
+    }
+  }
+
+  // Current Indeed pages expose Easy Apply as a direct SmartApply anchor.
+  if (p === 'indeed') {
+    const smartApplyLinks = Array.from(document.querySelectorAll(
+      'a[href*="applybyapplyablejobid" i], a[href*="smartapply.indeed.com" i]'
+    ));
+    for (const link of smartApplyLinks) {
+      const text = controlText(link);
+      if (!hasVisibleBox(link) || !/\bapply\b/i.test(text) || /\b(applied|submitted)\b/i.test(text)) continue;
+      link.scrollIntoView({ behavior: 'instant', block: 'center' });
+      safeClick(link);
+      return { clicked: true, btnText: text, selector: 'smartapply-link' };
     }
   }
 
@@ -438,10 +546,11 @@ function clickApplyBtn(platform) {
   // Try selector matching first
   for (const s of selectors) {
     for (const el of document.querySelectorAll(s)) {
-      if (!isVisible(el) || el.disabled) continue;
-      const txt = (el.innerText || el.value || el.getAttribute('aria-label') || '').toLowerCase().trim();
+      if (!hasVisibleBox(el) || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+      const txt = controlText(el);
 
       // Skip non-apply utility buttons (save, share, report)
+      if (!txt.includes('apply')) continue;
       if (txt.includes('save') || txt.includes('share') || txt.includes('report') || txt.includes('feedback')) continue;
 
       if (txt.includes('applied') || txt.includes('submitted')) {
@@ -472,8 +581,8 @@ function clickApplyBtn(platform) {
   // 3. Fallback: scan ALL buttons and clickable links on page for "apply"
   const candidates = Array.from(document.querySelectorAll('button:not([disabled]), a[role="button"], a[href], div[role="button"]'));
   for (const el of candidates) {
-    if (!isVisible(el)) continue;
-    const txt = (el.innerText || el.value || el.getAttribute('aria-label') || '').toLowerCase().trim();
+    if (!hasVisibleBox(el)) continue;
+    const txt = controlText(el);
     if (!txt.includes('apply')) continue;
     if (txt.includes('applied') || txt.includes('submitted')) {
       return { clicked: false, alreadyApplied: true };
@@ -511,29 +620,24 @@ function checkModalOpen(platform) {
   const p = platform || detectPlatform();
 
   if (p === 'indeed') {
-    // Indeed "Easily apply" shows an overlay/widget — not a standard <dialog>
-    const modal = findOne([
+    // Treat Indeed's SmartApply route as an application form. Search-page text fields
+    // are not application forms, so keep these selectors scoped to apply UI only.
+    const isSmartApplyRoute = location.hostname.includes('smartapply.indeed.com') && location.pathname.includes('/indeedapply/');
+    if (isSmartApplyRoute) return { open: true };
+
+    const modalSelectors = [
       // The Indeed apply overlay/page
-      '.ia-BasePage',
-      '.ia-container',
-      '#ia-container',
-      '[class*="IndeedApplyWidget"]',
-      '[class*="indeedApplyWidget"]',
+      '.ia-BasePage', '.ia-container', '#ia-container',
+      '[class*="IndeedApplyWidget"]', '[class*="indeedApplyWidget"]',
       // Iframe-based apply widget
-      'iframe[name*="indeedapply"]',
-      'iframe[src*="apply"]',
+      'iframe[name*="indeedapply"]', 'iframe[src*="indeedapply"]',
       // Role-based dialog
       'div[role="dialog"]',
       // Form elements inside a modal/overlay
       '.jobsearch-IndeedApplyWidget form',
-      // Generic: any visible form with inputs that appeared after clicking Apply
-      'form input[type="text"]:not([style*="display: none"])',
-    ]);
-    // Also check: did we navigate to an apply page?
-    if (location.href.includes('/apply') || location.href.includes('smartapply')) {
-      return { open: true };
-    }
-    return { open: !!modal };
+    ];
+    const open = modalSelectors.some(selector => $$(selector).some(el => isVisible(el)));
+    return { open };
   }
 
   if (p === 'linkedin') {
@@ -552,12 +656,26 @@ function checkModalOpen(platform) {
   }
 
   if (p === 'internshala') {
-    const modal = findOne(['.modal-dialog', '.apply-form', '#cover_letter_text']);
-    return { open: !!modal };
+    const form = findOne(['.modal-dialog', '.apply-form', '#cover_letter_text', '#application-form', 'form#application_form', 'form[action*="apply" i]', '[id*="apply-form" i]']);
+    const submit = document.querySelector('#submit');
+    const availability = document.querySelector('#application-form input[type="radio"], #easy_apply_modal input[type="radio"]');
+    return { open: isVisible(form) || isVisible(submit) || isVisible(availability) };
   }
 
   const hasForm = !!document.querySelector('div[role="dialog"] input, .modal input, form input');
   return { open: hasForm };
+}
+
+function getApplicationContext() {
+  const onIndeedApply = /(^|\.)smartapply\.indeed\.com$/i.test(location.hostname) && /\/indeedapply\//i.test(location.pathname);
+  if (!onIndeedApply) return { open: false, url: location.href };
+  const alreadyApplied = /\byou\s+have\s+already\s+applied\s+to\s+this\s+job\b/i.test(document.body?.innerText || '');
+  return {
+    open: true,
+    alreadyApplied,
+    url: location.href,
+    text: (document.body?.innerText || '').slice(0, 12000),
+  };
 }
 
 // ─── COMMAND: fill_form ───────────────────────────────────────────────────────
@@ -583,7 +701,7 @@ function fillForm(profile, savedAnswers, platform) {
     { keys: ['linkedin'], val: profile.linkedin_url || '' },
     { keys: ['github'], val: profile.github_url || '' },
     { keys: ['website', 'portfolio'], val: profile.portfolio_url || profile.github_url || '' },
-    { keys: ['notice', 'availability'], val: String(profile.notice_period_days || 15) },
+    { keys: ['notice', 'availability'], val: profile.notice_period_days == null ? '' : String(profile.notice_period_days) },
   ];
 
   for (const { keys, val } of fieldMap) {
@@ -616,73 +734,54 @@ function fillForm(profile, savedAnswers, platform) {
   }
 
   // Years of experience
-  const expYears = profile.years_of_experience || 3;
+  const expYears = profile.years_of_experience;
   for (const input of $$('input:not([type="hidden"])')) {
     const combo = `${input.name} ${input.id} ${input.placeholder} ${input.getAttribute('aria-label') || ''}`.toLowerCase();
-    if (!input.value && combo.includes('experience') && !combo.includes('work')) {
+    if (expYears != null && !input.value && combo.includes('experience') && !combo.includes('work')) {
       if (setVal(input, String(expYears))) fieldsFilled++;
     }
   }
 
-  // Cover letter / pitch textarea
-  const coverTa = findOne([
-    'textarea[name*="cover" i]',
-    'textarea[id*="cover" i]',
-    'textarea[placeholder*="why" i]',
-    'textarea[placeholder*="cover" i]',
-    'textarea#coverletter',
-    'textarea[name*="letter" i]',
-  ]);
-  if (coverTa && !coverTa.value) {
-    const exp0 = profile.experiences?.[0];
-    const skillList = profile.skills?.slice(0, 5).map(s => s.name).join(', ') || 'modern software technologies';
-    const pitch = `Hi, I am ${fullName || 'a passionate developer'}${exp0 ? `, currently working as ${exp0.title} at ${exp0.company_name}` : ''}. I specialize in ${skillList}. I am confident in my ability to contribute meaningfully and am ready to join with ${profile.notice_period_days || 15} days notice.`;
-    if (setVal(coverTa, pitch)) fieldsFilled++;
-  }
-
-  // Indeed / LinkedIn radio buttons (Work Auth, Visa, etc.)
-  $$('input[type="radio"]').forEach(r => {
-    const lbl = (document.querySelector(`label[for="${r.id}"]`)?.innerText || r.value || '').toLowerCase();
-    // Default to "Yes" for authorization and legal questions
-    if ((lbl.includes('yes') || lbl.includes('authorized') || r.value?.toLowerCase() === 'yes') && !r.checked) {
-      r.click();
-      fieldsFilled++;
-    }
-  });
-
-  // Resume selection on Indeed / LinkedIn
-  const resumeRadios = $$('input[type="radio"][name*="resume" i], input[type="radio"][id*="resume" i]');
-  if (resumeRadios.length > 0 && !resumeRadios.some(r => r.checked)) {
-    resumeRadios[0].click();
-    fieldsFilled++;
-  }
+  // Cover letters, eligibility, declarations, and resume choices require an explicit user answer.
 
   // Apply user-saved answers from pending queue
   for (const [label, answer] of Object.entries(savedAnswers || {})) {
     const lc = label.toLowerCase();
     for (const lbl of $$('label')) {
       if (!lbl.innerText?.toLowerCase().includes(lc)) continue;
-      const input = lbl.htmlFor ? document.getElementById(lbl.htmlFor) : lbl.querySelector('input, select, textarea');
-      if (input && setVal(input, answer)) fieldsFilled++;
+      const inputs = lbl.htmlFor ? [document.getElementById(lbl.htmlFor)].filter(Boolean) : Array.from(lbl.querySelectorAll('input, select, textarea'));
+      for (const input of inputs) {
+        if (input.type === 'radio' || input.type === 'checkbox') {
+          const answerText = String(answer).toLowerCase();
+          const optionText = (lbl.innerText || input.value || '').toLowerCase();
+          const selected = input.type === 'checkbox'
+            ? answer === true || answerText === 'yes' || answerText === 'true' || answerText === optionText || answerText === String(input.value).toLowerCase()
+            : answerText === optionText || answerText === String(input.value).toLowerCase();
+          if (selected) {
+            if (!input.checked) { input.click(); fieldsFilled++; }
+          }
+        } else if (setVal(input, answer)) fieldsFilled++;
+      }
     }
   }
 
   // ── Detect UNANSWERED REQUIRED fields ──────────────────────────────────────
   const unansweredRequired = [];
-  const skipLabels = ['name', 'email', 'phone', 'location', 'city', 'linkedin', 'github', 'website', 'notice'];
-
-  $$('input[required]:not([type="hidden"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea[required], select[required]').forEach(el => {
-    if (el.value?.trim()) return;
+  $$('input[required]:not([type="hidden"]):not([type="submit"]):not([type="file"]), textarea[required], select[required], [aria-required="true"]').forEach(el => {
+    if (el.type === 'radio' || el.type === 'checkbox') {
+      const group = el.name ? $$(`input[type="${el.type}"][name="${CSS.escape(el.name)}"]`) : [el];
+      if (group.some(option => option.checked)) return;
+    }
+    if (el.type !== 'radio' && el.type !== 'checkbox' && el.value?.trim()) return;
     const lbl = document.querySelector(`label[for="${el.id}"]`) ||
                 el.closest('.form-group, .ia-FormElement, .artdeco-form-element, [class*="field"]')?.querySelector('label');
     const labelText = (lbl?.innerText || el.placeholder || el.name || 'Application question').trim();
-    const lc = labelText.toLowerCase();
-    if (skipLabels.some(s => lc.includes(s))) return;
-
     const options = el.tagName === 'SELECT'
       ? Array.from(el.options).map(o => o.text.trim()).filter(t => t && !t.includes('Select'))
+      : (el.type === 'radio' || el.type === 'checkbox')
+        ? Array.from(el.name ? $$(`input[type="${el.type}"][name="${CSS.escape(el.name)}"]`) : [el]).map(option => document.querySelector(`label[for="${CSS.escape(option.id)}"]`)?.innerText?.trim() || option.value).filter(Boolean)
       : [];
-    unansweredRequired.push({ label: labelText, type: el.type || el.tagName.toLowerCase(), options });
+    if (!unansweredRequired.some(q => q.label === labelText)) unansweredRequired.push({ label: labelText, type: el.type || el.tagName.toLowerCase(), options });
   });
 
   return { fieldsFilled, unansweredRequired };
@@ -734,6 +833,30 @@ function scrollModalDown() {
 // ─── HELPER: detectCaptcha ────────────────────────────────────────────────────
 
 function detectCaptcha() {
+  // Indeed's final review keeps Submit disabled until its reCAPTCHA checkbox is completed.
+  const isIndeedReview = location.hostname.includes('indeed.com') && location.pathname.includes('/indeedapply/form/review');
+  const submitControl = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]'))
+    .find(btn => /submit\s+your\s+application/i.test([btn.innerText, btn.textContent, btn.value, btn.getAttribute('aria-label')].filter(Boolean).join(' ')));
+  // Indeed can leave the reCAPTCHA iframe mounted after the user solves it. Its enabled
+  // submit control is the reliable signal that verification has finished.
+  if (isIndeedReview && submitControl && !submitControl.disabled && submitControl.getAttribute('aria-disabled') !== 'true' && submitControl.getAttribute('data-disabled') !== 'true') {
+    return false;
+  }
+  const recaptchaFrame = Array.from(document.querySelectorAll(
+    'iframe[src*="recaptcha" i], iframe[src*="recaptcha.net" i], iframe[title*="recaptcha" i]'
+  )).find(frame => {
+    const rect = frame.getBoundingClientRect();
+    return (isVisible(frame) && rect.width >= 20 && rect.height >= 20) || isIndeedReview;
+  });
+  const disabledSubmit = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]'))
+    .find(btn => /submit\s+your\s+application/i.test([btn.innerText, btn.textContent, btn.value, btn.getAttribute('aria-label')].filter(Boolean).join(' ')) &&
+      (btn.disabled || btn.getAttribute('aria-disabled') === 'true' || btn.getAttribute('data-disabled') === 'true'));
+  const recaptchaNotice = /protected by\s+reCAPTCHA/i.test(document.body?.innerText || '');
+  if (disabledSubmit && (recaptchaFrame || (isIndeedReview && recaptchaNotice))) {
+    try { (recaptchaFrame || disabledSubmit).scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
+    return true;
+  }
+
   const captchaSelectors = [
     // Arkose Labs / FunCaptcha (used by Indeed)
     'iframe[src*="arkoselabs"]',
@@ -807,12 +930,8 @@ function detectCaptcha() {
 // ─── COMMAND: click_next_or_submit ────────────────────────────────────────────
 
 function clickNextOrSubmit(platform) {
-  const p = platform || detectPlatform();
-
-  // 1. Scroll page and containers down so review content & footer buttons are rendered
+  // Scroll page and containers down so review content and footer buttons are rendered.
   scrollModalDown();
-
-  // 2. Check for human verification (CAPTCHA)
   if (detectCaptcha()) {
     return {
       captcha: true,
@@ -820,110 +939,76 @@ function clickNextOrSubmit(platform) {
     };
   }
 
-  // Helper: click the first visible, enabled button matching selectors (using isVisible instead of offsetParent)
-  function tryClick(selList) {
-    for (const s of selList) {
-      try {
-        const els = document.querySelectorAll(s);
-        for (const btn of els) {
-          if (isVisible(btn) && !btn.disabled) {
-            safeClick(btn);
-            return btn;
-          }
-        }
-      } catch {}
-    }
-    return null;
-  }
-
-  // 3. Submit selectors (checked first)
-  const submitSels = [
-    // Indeed
-    'button[data-tn-element="submit-apply-button"]',
-    'button[data-tn-element*="submit" i]',
-    'button[data-testid="submit-apply-button"]',
-    'button[data-testid*="submit" i]',
-    'button[aria-label*="Submit application" i]',
-    'button[aria-label*="Submit your application" i]',
-    'button[aria-label*="Submit" i]',
-    '.ia-BasePage-footer button[type="submit"]',
-    '.ia-BasePage-footer button.ia-BasePage-button',
-    '.ia-BasePage-footer button',
-    'div[class*="SubmitButton"] button',
-    'button[class*="SubmitButton"]',
-    'button[class*="ia-Submit"]',
-    '#review-page button[type="submit"]',
-    '#review-page button',
-    // LinkedIn
-    'button[aria-label*="Submit application" i]',
-    // Generic
-    'button[type="submit"]:not([disabled])',
-    'input[type="submit"]:not([disabled])',
-  ];
-  if (tryClick(submitSels)) return { submitted: true };
-
-  // 4. Text-based submit search
-  for (const btn of document.querySelectorAll('button:not([disabled]), input[type="submit"]:not([disabled]), a[role="button"]:not([disabled])')) {
-    if (!isVisible(btn)) continue;
-    const txt = (btn.innerText || btn.value || btn.getAttribute('aria-label') || '').trim().toLowerCase();
-    if (
-      txt === 'submit' ||
-      txt === 'submit application' ||
-      txt === 'submit your application' ||
-      txt === 'submit application now' ||
-      txt === 'send application' ||
-      txt === 'confirm application' ||
-      txt === 'review and submit'
-    ) {
-      safeClick(btn);
-      return { submitted: true };
+  // Internshala's final application control has a stable id and the visible
+  // label is only "Submit". Prefer it over generic controls.
+  if ((platform || detectPlatform()) === 'internshala') {
+    const internshalaSubmit = document.querySelector('#submit');
+    if (internshalaSubmit && isVisible(internshalaSubmit) && !internshalaSubmit.disabled && internshalaSubmit.getAttribute('aria-disabled') !== 'true') {
+      safeClick(internshalaSubmit);
+      return { submitClicked: true, selector: '#submit' };
     }
   }
 
-  // 5. Next / Continue selectors
-  const nextSels = [
-    // Indeed
-    'button[data-tn-element="continue-apply-button"]',
-    'button[data-tn-element*="continue" i]',
-    'button[data-tn-element*="next" i]',
-    'button[data-testid*="continue" i]',
-    'button[data-testid*="next" i]',
-    'button[aria-label*="Continue to next step" i]',
-    'button[aria-label*="continue" i]:not([disabled])',
-    'button[aria-label*="Review your application" i]',
-    '.ia-BasePage-footer button',
-    // LinkedIn
-    'button[aria-label*="Continue to next step" i]',
-    'button[aria-label*="Review your application" i]',
-    'footer button.artdeco-button--primary:not([disabled])',
-    // Generic
-    'button[class*="continue" i]:not([disabled])',
-    '#next-button:not([disabled])',
-    'button.btn-primary:not([disabled])',
-    'button[class*="next" i]:not([disabled])',
-  ];
-  if (tryClick(nextSels)) return { advanced: true };
+  const buttons = Array.from(document.querySelectorAll('button:not([disabled]), input[type="submit"]:not([disabled]), a[role="button"]:not([aria-disabled="true"]), [role="button"]:not([aria-disabled="true"])'))
+    .filter(btn => isVisible(btn));
+  // Use only user-facing labels here. Indeed adds data-testid/other metadata to
+  // buttons; concatenating those attributes made an otherwise exact Submit label fail.
+  const label = btn => [btn.innerText, btn.textContent, btn.value, btn.getAttribute('aria-label')]
+    .filter(Boolean).join(' ').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const isSubmitLabel = text => text === 'submit' || /\bsubmit\b(?:\s+your)?\s+application\b/.test(text) ||
+    /\b(?:send|confirm)\s+(?:your\s+)?application\b/.test(text) ||
+    /\breview\s+and\s+submit\b/.test(text);
+  const submit = buttons.find(btn => isSubmitLabel(label(btn)));
+  if (submit) {
+    safeClick(submit);
+    return { submitClicked: true };
+  }
 
-  // 6. Text-based next/continue search
-  for (const btn of document.querySelectorAll('button:not([disabled]), a[role="button"]:not([disabled])')) {
-    if (!isVisible(btn)) continue;
-    const txt = (btn.innerText || btn.value || btn.getAttribute('aria-label') || '').trim().toLowerCase();
-    if (
-      txt === 'continue' ||
-      txt === 'next' ||
-      txt === 'next step' ||
-      txt === 'review' ||
-      txt === 'review application' ||
-      txt === 'review your application' ||
-      txt === 'proceed' ||
-      txt === 'save and continue'
-    ) {
-      safeClick(btn);
-      return { advanced: true };
-    }
+  const nextLabels = new Set(['continue', 'next', 'next step', 'review', 'review application', 'review your application', 'proceed', 'save and continue']);
+  const next = buttons.find(btn => nextLabels.has(label(btn)));
+  if (next) {
+    safeClick(next);
+    return { advanced: true };
   }
 
   return { stuck: true };
+}
+
+function checkApplicationStatus() {
+  const isIndeedApplyRoute = /(^|\.)smartapply\.indeed\.com$/i.test(location.hostname) && /\/indeedapply\//i.test(location.pathname);
+  const bodyText = document.body?.innerText || '';
+  if (isIndeedApplyRoute && /\byou\s+have\s+already\s+applied\s+to\s+this\s+job\b/i.test(bodyText)) {
+    return { submitted: false, alreadyApplied: true, evidence: 'You have already applied to this job' };
+  }
+  if (detectPlatform() === 'internshala') {
+    const internshalaApplied = Array.from(document.querySelectorAll('#top_easy_apply_button, #easy_apply_button, button, a[role="button"]'))
+      .some(el => isVisible(el) && /\balready\s+applied\b/i.test([el.innerText, el.textContent, el.getAttribute('aria-label')].filter(Boolean).join(' ')));
+    if (internshalaApplied) {
+      return { submitted: false, alreadyApplied: true, evidence: 'Internshala shows Already applied' };
+    }
+    const recommendationDialog = findOne(['#easy_apply_modal', '[role="dialog"]']);
+    const recommendationText = recommendationDialog?.innerText || '';
+    if (/recommended\s+internships\s+for\s+you/i.test(recommendationText) &&
+        /\b(skip|apply now)\b/i.test(recommendationText)) {
+      return { submitted: true, evidence: 'Internshala showed recommended internships after submission' };
+    }
+  }
+  const confirmationSelectors = [
+    '[role="alert"]', '[role="status"]', '[aria-live="polite"]', '[aria-live="assertive"]',
+    'h1', 'h2', 'h3', '[data-testid*="application-success" i]', '#ia-application-success'
+  ];
+  const visibleText = Array.from(document.querySelectorAll(confirmationSelectors.join(',')))
+    .filter(el => isVisible(el))
+    .map(el => (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' '))
+    .filter(Boolean);
+  const confirmationPattern = /(?:your\s+)?application\s+(?:(?:has\s+been|was)\s+)?(?:successfully\s+)?(?:submitted|sent|received)\b|thanks\s+for\s+applying\b|you\s+have\s+successfully\s+applied\b/i;
+  const evidence = visibleText.find(text => confirmationPattern.test(text));
+  const alreadyAppliedEvidence = visibleText.find(text => /\byou\s+have\s+already\s+applied\s+to\s+this\s+job\b/i.test(text));
+  return {
+    submitted: !!evidence,
+    alreadyApplied: !!alreadyAppliedEvidence,
+    evidence: evidence || alreadyAppliedEvidence || null,
+  };
 }
 
 // ─── COMMAND: dismiss_modal ───────────────────────────────────────────────────
@@ -963,7 +1048,8 @@ function dismissModal() {
 
 // ─── Message router ───────────────────────────────────────────────────────────
 
-chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
+const extensionRuntime = getExtensionRuntime();
+if (extensionRuntime?.onMessage?.addListener) extensionRuntime.onMessage.addListener((req, sender, sendResponse) => {
   // Check if message is a state update broadcast
   if (req.type === 'AP_STATE') {
     updateDockFromState(req.state);
@@ -977,8 +1063,10 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
       case 'get_job_detail':       return getJobDetail(req.platform);
       case 'click_apply_btn':      return clickApplyBtn(req.platform);
       case 'check_modal_open':     return checkModalOpen(req.platform);
+      case 'get_application_context': return getApplicationContext();
       case 'fill_form':            return fillForm(req.profile, req.savedAnswers, req.platform);
       case 'click_next_or_submit': return clickNextOrSubmit(req.platform);
+      case 'check_application_status': return checkApplicationStatus();
       case 'scroll_down':          return { ok: true, scrolled: scrollModalDown() };
       case 'detect_captcha':       return { captcha: detectCaptcha() };
       case 'show_captcha_alert':   return showCaptchaAlert(req.jobTitle);
@@ -1000,13 +1088,14 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
 function showCaptchaAlert(jobTitle) {
   scrollModalDown();
   detectCaptcha(); // will scroll visible captcha into view
+  watchForCaptchaCompletion();
   const dock = document.getElementById('ja-dock');
   if (dock) {
     dock.style.borderColor = 'rgba(245, 158, 11, 0.9)';
     dock.style.boxShadow = '0 0 25px rgba(245, 158, 11, 0.6)';
     const status = document.getElementById('ja-dock-status');
     if (status) {
-      status.textContent = 'Solve CAPTCHA then click 👉';
+      status.textContent = 'Solve CAPTCHA; submission will continue automatically';
       status.style.color = '#f59e0b';
     }
     const resumeBtn = document.getElementById('ja-dock-resume');
@@ -1017,6 +1106,35 @@ function showCaptchaAlert(jobTitle) {
     if (stopBtn) stopBtn.style.display = 'none';
   }
   return { ok: true };
+}
+
+let captchaCompletionObserver = null;
+function watchForCaptchaCompletion() {
+  if (captchaCompletionObserver) captchaCompletionObserver.disconnect();
+  if (window.__jaCaptchaPoll) clearInterval(window.__jaCaptchaPoll);
+  const enabledSubmitExists = () => {
+    const button = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]'))
+      .find(el => /submit\s+your\s+application/i.test([el.innerText, el.textContent, el.value, el.getAttribute('aria-label')].filter(Boolean).join(' ')));
+    return !!button && isVisible(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true' && button.getAttribute('data-disabled') !== 'true';
+  };
+  const check = () => {
+    if (!enabledSubmitExists()) return;
+    captchaCompletionObserver?.disconnect();
+    captchaCompletionObserver = null;
+    if (window.__jaCaptchaPoll) clearInterval(window.__jaCaptchaPoll);
+    window.__jaCaptchaPoll = null;
+    sendExtensionMessage({ type: 'CAPTCHA_SOLVED' });
+  };
+  captchaCompletionObserver = new MutationObserver(check);
+  captchaCompletionObserver.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'data-disabled'] });
+  window.__jaCaptchaPoll = setInterval(check, 500);
+  check();
+  setTimeout(() => {
+    captchaCompletionObserver?.disconnect();
+    captchaCompletionObserver = null;
+    if (window.__jaCaptchaPoll) clearInterval(window.__jaCaptchaPoll);
+    window.__jaCaptchaPoll = null;
+  }, 10 * 60 * 1000);
 }
 
 function mountDock() {
@@ -1093,11 +1211,15 @@ function mountDock() {
     const platform = detectPlatform();
 
     try {
-      const res = await chrome.runtime.sendMessage({
+      const res = await sendExtensionMessage({
         type: 'START_AUTOPILOT',
         platform,
       });
 
+      if (!res) {
+        showContextRefreshNotice();
+        return;
+      }
       if (res?.error) {
         alert('Job Agent: ' + res.error);
         if (btn) {
@@ -1125,15 +1247,15 @@ function mountDock() {
   document.getElementById('ja-dock-resume')?.addEventListener('click', () => {
     const resumeBtn = document.getElementById('ja-dock-resume');
     if (resumeBtn) resumeBtn.textContent = '⏳ Submitting...';
-    chrome.runtime.sendMessage({ type: 'RESUME_AUTOPILOT' });
+    sendExtensionMessage({ type: 'RESUME_AUTOPILOT' });
   });
 
   document.getElementById('ja-dock-stop')?.addEventListener('click', () => {
-    chrome.runtime.sendMessage({ type: 'STOP_AUTOPILOT' });
+    sendExtensionMessage({ type: 'STOP_AUTOPILOT' });
   });
 
   document.getElementById('ja-dock-db')?.addEventListener('click', () => {
-    chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD' });
+    sendExtensionMessage({ type: 'OPEN_DASHBOARD' });
   });
 
   document.getElementById('ja-dock-x')?.addEventListener('click', () => {
@@ -1143,7 +1265,7 @@ function mountDock() {
   });
 
   // Initial sync
-  chrome.runtime.sendMessage({ type: 'GET_STATE' }).then(res => {
+  sendExtensionMessage({ type: 'GET_STATE' }).then(res => {
     if (res?.state) updateDockFromState(res.state);
   }).catch(() => {});
 }
@@ -1163,6 +1285,7 @@ function updateDockFromState(st) {
 
   const running = !!st.running;
   const isCaptcha = st.phase === 'paused_captcha';
+  const isManualReview = st.phase === 'paused_manual';
 
   if (isCaptcha) {
     apBtn.style.display = 'none';
@@ -1172,10 +1295,24 @@ function updateDockFromState(st) {
       resumeBtn.textContent = '👉 Submit & Resume';
     }
     if (pulse) pulse.style.display = 'none';
-    status.textContent = 'Solve CAPTCHA then click 👉';
+    status.textContent = 'Solve CAPTCHA; submission continues automatically';
     status.style.color = '#f59e0b';
     if (dock) {
       dock.style.borderColor = 'rgba(245, 158, 11, 0.9)';
+      dock.style.boxShadow = '0 10px 30px rgba(0,0,0,0.7), 0 0 20px rgba(245,158,11,0.4)';
+    }
+  } else if (isManualReview) {
+    apBtn.style.display = 'none';
+    stopBtn.style.display = 'none';
+    if (resumeBtn) {
+      resumeBtn.style.display = '';
+      resumeBtn.textContent = '↻ Retry Current Application';
+    }
+    if (pulse) pulse.style.display = 'none';
+    status.textContent = (st.statusMsg || 'Manual review required').slice(0, 60);
+    status.style.color = '#f59e0b';
+    if (dock) {
+      dock.style.borderColor = 'rgba(245,158,11,0.9)';
       dock.style.boxShadow = '0 10px 30px rgba(0,0,0,0.7), 0 0 20px rgba(245,158,11,0.4)';
     }
   } else {

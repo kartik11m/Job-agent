@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Job Agent Companion",
-  "version": "2.0.0",
+  "version": "2.3.0",
   "description": "Background Auto-Pilot for Indeed, LinkedIn, Naukri, Internshala — applies in the background while you switch tabs.",
   "background": {
     "service_worker": "background.js"

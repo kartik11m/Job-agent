@@ -30,6 +30,7 @@ function renderState(state) {
   const bt       = document.getElementById('bannerText');
 
   const isCaptcha = state.phase === 'paused_captcha';
+  const isManualReview = state.phase === 'paused_manual';
 
   if (state.running) {
     if (banner) banner.classList.remove('hidden');
@@ -38,10 +39,18 @@ function renderState(state) {
     if (stopBtn) stopBtn.classList.remove('hidden');
   } else if (isCaptcha) {
     if (banner) banner.classList.remove('hidden');
-    if (bt) bt.textContent = state.statusMsg || '⚠️ CAPTCHA detected on Indeed: Complete verification in your tab then click Resume.';
+    if (bt) bt.textContent = state.statusMsg || '⚠️ Complete the CAPTCHA in Indeed; submission will continue automatically.';
     if (startBtn) {
       startBtn.classList.remove('hidden');
       startBtn.textContent = '▶️ Submit & Resume';
+    }
+    if (stopBtn) stopBtn.classList.add('hidden');
+  } else if (isManualReview) {
+    if (banner) banner.classList.remove('hidden');
+    if (bt) bt.textContent = state.statusMsg;
+    if (startBtn) {
+      startBtn.classList.remove('hidden');
+      startBtn.textContent = '↻ Retry Current Application';
     }
     if (stopBtn) stopBtn.classList.add('hidden');
   } else {
@@ -211,8 +220,8 @@ async function loadProfileEditor() {
   document.getElementById('profEmail').value    = p.email || '';
   document.getElementById('profPhone').value    = p.phone || '';
   document.getElementById('profLocation').value = p.current_location || '';
-  document.getElementById('profExpYears').value = p.years_of_experience || 3;
-  document.getElementById('profNotice').value   = p.notice_period_days !== undefined ? p.notice_period_days : 15;
+  document.getElementById('profExpYears').value = p.years_of_experience ?? '';
+  document.getElementById('profNotice').value   = p.notice_period_days ?? '';
   document.getElementById('profLinkedIn').value = p.linkedin_url || '';
   document.getElementById('profGitHub').value   = p.github_url || '';
   document.getElementById('profPortfolio').value= p.portfolio_url || '';
@@ -224,8 +233,8 @@ document.getElementById('btnSaveProfile').addEventListener('click', async () => 
     email: document.getElementById('profEmail').value.trim(),
     phone: document.getElementById('profPhone').value.trim(),
     current_location: document.getElementById('profLocation').value.trim(),
-    years_of_experience: parseInt(document.getElementById('profExpYears').value) || 3,
-    notice_period_days: parseInt(document.getElementById('profNotice').value) || 15,
+    years_of_experience: document.getElementById('profExpYears').value === '' ? null : Number(document.getElementById('profExpYears').value),
+    notice_period_days: document.getElementById('profNotice').value === '' ? null : Number(document.getElementById('profNotice').value),
     linkedin_url: document.getElementById('profLinkedIn').value.trim(),
     github_url: document.getElementById('profGitHub').value.trim(),
     portfolio_url: document.getElementById('profPortfolio').value.trim(),
@@ -312,7 +321,7 @@ document.querySelectorAll('.tab').forEach(btn => {
 
 document.getElementById('btnStartAP').addEventListener('click', async () => {
   const { apState } = await chrome.storage.local.get('apState');
-  if (apState?.phase === 'paused_captcha') {
+  if (apState?.phase === 'paused_captcha' || apState?.phase === 'paused_manual') {
     const btn = document.getElementById('btnStartAP');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Submitting...'; }
     await chrome.runtime.sendMessage({ type: 'RESUME_AUTOPILOT' });
