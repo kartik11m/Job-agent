@@ -1,9 +1,14 @@
+import asyncio
+import json
+import os
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import User
+from app.db import JobListing, JobSource, User, UserSettings
 from app.dependencies import get_current_user, get_db
 from app.schemas.matching import (
     AnswerRequest,
@@ -22,6 +27,17 @@ from app.services.matching import (
 )
 
 router = APIRouter(prefix="/matches", tags=["AI Matching"])
+
+
+@router.get("/recent-job-ids", response_model=list[UUID])
+async def recent_match_job_ids(
+    limit: int = Query(20, ge=1, le=200),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return list(await db.scalars(
+        select(JobListing.id).where(JobListing.source.has(JobSource.source_type != "chrome_history")).order_by(JobListing.created_at.desc(), JobListing.id).limit(limit)
+    ))
 
 
 @router.get("/run-all", response_model=BatchMatchResponse)
@@ -75,23 +91,117 @@ async def match_single_job(
 @router.post("/answer", response_model=AnswerResponse)
 async def generate_answer(
     payload: AnswerRequest,
+    stream: bool = False,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if not stream:
+        return await _generate_answer(payload, user, db)
+
+    async def response_body():
+        task = asyncio.create_task(_generate_answer(payload, user, db))
+        try:
+            # JSON allows whitespace before the document. Send it immediately so
+            # Chrome receives a response while the provider is still drafting.
+            yield b"\n"
+            while not task.done():
+                await asyncio.wait({task}, timeout=5)
+                if not task.done():
+                    yield b"\n"
+            yield task.result().model_dump_json().encode()
+        except HTTPException as exc:
+            yield json.dumps({"detail": exc.detail}).encode()
+        except Exception:
+            yield json.dumps({"detail": "The answer service failed while drafting. Try again."}).encode()
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    return StreamingResponse(response_body(), media_type="application/json",
+                             headers={"Cache-Control": "no-store"})
+
+
+async def _generate_answer(payload: AnswerRequest, user: User, db: AsyncSession) -> AnswerResponse:
     """
     Generate an AI-drafted answer to an application question using ONLY verified profile data.
     The answer always requires human review before submission.
     """
-    provider = get_ai_provider()
-    profile_summary, profile_skills = await build_profile_summary(user.id, db)
+    settings_result = await db.execute(select(UserSettings).where(UserSettings.user_id == user.id))
+    user_settings = settings_result.scalar_one_or_none()
+    provider_type = user_settings.ai_provider if user_settings else None
+    if provider_type and provider_type != "mock":
+        base_url = user_settings.ollama_base_url
+        env_base_url = os.getenv("OLLAMA_BASE_URL")
+        if env_base_url and base_url.rstrip("/") == "http://localhost:11434":
+            base_url = env_base_url
+        provider = get_ai_provider(
+            provider_type=provider_type,
+            api_key=(user_settings.gemini_api_key or os.getenv("GEMINI_API_KEY")),
+            base_url=base_url,
+            model=(user_settings.gemini_model if provider_type == "gemini" else user_settings.ollama_model),
+        )
+    else:
+        # Preserve environment-based setup for local/developer installs whose
+        # settings row is absent or still at the default mock value.
+        provider = get_ai_provider()
+    profile_summary, profile_skills = await build_profile_summary(user.id, db, resume_character_limit=12000)
 
     # Build verified profile dict for AI consumption
     verified_profile = {
         "summary": profile_summary,
         "skills": profile_skills,
     }
+    if payload.candidate_context and payload.candidate_context.strip():
+        verified_profile["candidate_provided_resume_or_background"] = payload.candidate_context.strip()
 
     answer = await provider.generate_application_answer(payload.question, verified_profile)
+    answer_failed = (
+        "mock" in provider.model_name.lower()
+        or answer.strip().lower().startswith((
+            "[mock answer", "[ollama unavailable", "[gemini error",
+            "[gemini temporarily unavailable", "[no gemini_api_key"
+        ))
+    )
+    # If Ollama is unavailable but Gemini is already configured, try it once.
+    if answer_failed and "ollama" in provider.model_name.lower():
+        gemini_key = (user_settings.gemini_api_key if user_settings else None) or os.getenv("GEMINI_API_KEY")
+        if gemini_key:
+            fallback = get_ai_provider(
+                provider_type="gemini",
+                api_key=gemini_key,
+                model=user_settings.gemini_model if user_settings else None,
+            )
+            fallback_answer = await fallback.generate_application_answer(payload.question, verified_profile)
+            if fallback_answer and not fallback_answer.strip().lower().startswith((
+                "[gemini error", "[gemini temporarily unavailable",
+                "[no gemini_api_key", "[mock answer"
+            )):
+                provider = fallback
+                answer = fallback_answer
+                answer_failed = False
+
+    if answer_failed and provider_type == "gemini" and os.getenv("OLLAMA_BASE_URL"):
+        fallback = get_ai_provider(
+            provider_type="ollama",
+            base_url=os.getenv("OLLAMA_BASE_URL"),
+            model=user_settings.ollama_model,
+        )
+        fallback_answer = (await fallback.generate_application_answer(payload.question, verified_profile)).strip()
+        if fallback_answer and not fallback_answer.lower().startswith(("[ollama unavailable", "[mock answer")):
+            provider = fallback
+            answer = fallback_answer
+            answer_failed = False
+
+    if answer_failed:
+        if answer.strip().lower().startswith("[gemini temporarily unavailable"):
+            detail = "Gemini is temporarily overloaded (HTTP 503). Please try Suggest answer again in a moment."
+        else:
+            detail = "Open Job Agent Settings → AI Provider. Select a working provider and run its connection test, then retry."
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=detail,
+        )
 
     return AnswerResponse(
         question=payload.question,
