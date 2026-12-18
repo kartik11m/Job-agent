@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import {
   api,
+  type ResumeItem,
   CoverLetterResponse,
   OutreachEmailResponse,
   LinkedInNoteResponse,
@@ -11,15 +12,41 @@ import {
 
 type GeneratorMode = "cover_letter" | "cold_email" | "linkedin_note";
 
+function publicSource(value: string | null | undefined): URL | null {
+  if (!value || value.length > 2000) return null;
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function savedSource(notes: string | null | undefined): URL | null {
+  return publicSource(notes?.match(/^Source: (\S+)$/m)?.[1]);
+}
+
 export default function OutreachPage() {
   const [activeTab, setActiveTab] = useState<"generator" | "contacts">("generator");
-  const [mode, setMode] = useState<GeneratorMode>("cover_letter");
+  const [mode, setMode] = useState<GeneratorMode>("cold_email");
 
   // Form inputs
+  const [recipient, setRecipient] = useState("");
+  const [linkedContact, setLinkedContact] = useState<RecruiterContact | null>(null);
+  const [resumes, setResumes] = useState<ResumeItem[]>([]);
+  const [resumeId, setResumeId] = useState("");
+  const [mailbox, setMailbox] = useState<Awaited<ReturnType<typeof api.getOutreachMailbox>>>();
+  const [mailboxError, setMailboxError] = useState(false);
+  const [draftId, setDraftId] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [sendError, setSendError] = useState("");
+
   const [companyName, setCompanyName] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [recruiterName, setRecruiterName] = useState("");
   const [recruiterRole, setRecruiterRole] = useState("Technical Recruiter");
+  const [emailIntent, setEmailIntent] = useState<"specific_role" | "openings">("specific_role");
   const [jobDescription, setJobDescription] = useState("");
 
   // Generation output
@@ -59,6 +86,90 @@ export default function OutreachPage() {
     loadContacts();
   }, [loadContacts]);
 
+  useEffect(() => {
+    let active = true;
+    api.getOutreachMailbox().then(result => { if (active) setMailbox(result); })
+      .catch(() => { if (active) setMailboxError(true); });
+    api.listResumes().then(items => {
+      if (!active) return;
+      setResumes(items);
+      setResumeId((items.find(item => item.is_primary) ?? items[0])?.id ?? "");
+    }).catch(() => { if (active) setSendError("Could not load your résumés."); });
+    return () => { active = false; };
+  }, []);
+
+  function clearDraft() {
+    setGeneratedText("");
+    setGeneratedSubject("");
+    setDraftId("");
+    setSent(false);
+    setSendError("");
+    setModelUsed("");
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    if (params.get("capture") !== "contact") return;
+    const source = publicSource(params.get("source"));
+    const email = params.get("email")?.trim() || "";
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (!source || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
+    const linkedin = /(^|\.)linkedin\.com$/i.test(source.hostname) && /^\/in\//.test(source.pathname);
+    setNewContactForm({
+      name: "", company_name: "", role_title: "", email,
+      linkedin_url: linkedin ? source.href : "", notes: `Source: ${source.href}`,
+    });
+    setActiveTab("contacts");
+    setNewContactModal(true);
+  }, []);
+
+  async function composeFor(contact: RecruiterContact) {
+    if (!contact.email) return;
+    clearDraft();
+    setLinkedContact(contact);
+    setRecipient(contact.email);
+    setCompanyName(contact.company_name);
+    setRecruiterName(contact.name);
+    setRecruiterRole(contact.role_title || "Recruiter");
+    setJobTitle("");
+    setJobDescription("");
+    setMode("cold_email");
+    setEmailIntent("specific_role");
+    setActiveTab("generator");
+    if (contact.job_listing_id) {
+      setLoading(true);
+      try {
+        const job = await api.getJob(contact.job_listing_id);
+        setJobTitle(job.title);
+        setJobDescription(job.description?.slice(0, 10000) ?? "");
+      } catch {
+        showToast("Enter the job details to tailor this email.");
+      } finally {
+        setLoading(false);
+      }
+    }
+  }
+
+  async function sendDraft(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending || sent || !draftId || mailbox?.state !== "ready" ||
+        !resumeId || !generatedSubject.trim() || !generatedText.trim()) return;
+    setSending(true);
+    setSendError("");
+    try {
+      await api.sendOutreach({
+        request_id: draftId, recipient: recipient.trim(), resume_id: resumeId, contact_id: linkedContact?.id,
+        subject: generatedSubject.trim(), body: generatedText.trim(),
+      });
+      setSent(true);
+      if (linkedContact) void loadContacts();
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : "Delivery could not be confirmed.");
+    } finally {
+      setSending(false);
+    }
+  }
+
   const handleGenerate = async () => {
     if (!companyName.trim() || !jobTitle.trim()) {
       alert("Please specify at least Company Name and Job Title.");
@@ -78,13 +189,19 @@ export default function OutreachPage() {
         setModelUsed(res.model_used);
       } else if (mode === "cold_email") {
         const res = await api.generateOutreachEmail({
-          recruiter_name: recruiterName || "Hiring Manager",
+          recruiter_name: recruiterName.trim() || "Hiring Team",
           recruiter_role: recruiterRole,
+          job_description: jobDescription,
+          intent: emailIntent,
+          resume_id: resumeId || undefined,
           company_name: companyName,
           job_title: jobTitle,
         });
         setGeneratedSubject(res.subject);
         setGeneratedText(res.body);
+        setDraftId(crypto.randomUUID());
+        setSent(false);
+        setSendError("");
         setModelUsed(res.model_used);
       } else if (mode === "linkedin_note") {
         const res = await api.generateLinkedInNote({
@@ -211,7 +328,13 @@ export default function OutreachPage() {
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setMode(m.id as GeneratorMode)}
+                    disabled={loading || sending}
+                    onClick={() => {
+                      if (mode === m.id) return;
+                      setMode(m.id as GeneratorMode);
+                      clearDraft();
+                      if (m.id !== "cold_email") setLinkedContact(null);
+                    }}
                     style={{
                       background: mode === m.id ? "var(--primary)" : "rgba(255,255,255,0.04)",
                       color: mode === m.id ? "#fff" : "var(--muted)",
@@ -277,11 +400,22 @@ export default function OutreachPage() {
                 </>
               )}
 
-              {mode === "cover_letter" && (
+              {mode === "cold_email" && (
+                <label className="outreach-purpose">Email purpose
+                  <select className="outreach-mail-field" value={emailIntent}
+                    onChange={event => setEmailIntent(event.target.value === "openings" ? "openings" : "specific_role")}>
+                    <option value="specific_role">Contact a recruiter about a role</option>
+                    <option value="openings">Ask about current or upcoming openings</option>
+                  </select>
+                </label>
+              )}
+
+              {mode !== "linkedin_note" && (
                 <div>
                   <label style={{ fontSize: "0.8rem", color: "var(--muted)", display: "block", marginBottom: 4 }}>Job Description / Key Requirements (Optional)</label>
                   <textarea
                     rows={4}
+                    maxLength={10000}
                     value={jobDescription}
                     onChange={(e) => setJobDescription(e.target.value)}
                     placeholder="Paste job description snippets here..."
@@ -293,7 +427,7 @@ export default function OutreachPage() {
               <button
                 className="btn-primary"
                 onClick={handleGenerate}
-                disabled={loading}
+                disabled={loading || sending}
                 style={{ marginTop: 8, padding: "8px", fontSize: "0.9rem" }}
               >
                 {loading ? "Generating with AI…" : "✨ Generate Message"}
@@ -316,16 +450,20 @@ export default function OutreachPage() {
               )}
             </div>
 
-            {generatedSubject && (
+            {mode === "cold_email" && draftId && (
               <div style={{ marginBottom: "0.75rem", background: "rgba(255,255,255,0.04)", padding: "8px 12px", borderRadius: 6, border: "1px solid var(--border)" }}>
                 <span style={{ fontSize: "0.75rem", color: "var(--muted)", display: "block" }}>Subject:</span>
-                <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>{generatedSubject}</span>
+                <input id="outreach-subject" aria-label="Email subject" className="outreach-mail-field"
+                  value={generatedSubject} maxLength={250} disabled={sending || sent}
+                  onChange={event => setGeneratedSubject(event.target.value)} />
               </div>
             )}
 
             {generatedText ? (
               <textarea
                 value={generatedText}
+                aria-label="Draft message"
+                readOnly={sending || sent}
                 onChange={(e) => setGeneratedText(e.target.value)}
                 rows={14}
                 style={{
@@ -349,6 +487,40 @@ export default function OutreachPage() {
                   Fill in the company and job title on the left and click <strong>Generate Message</strong> to draft tailored outreach.
                 </p>
               </div>
+            )}
+
+            {mode === "cold_email" && draftId && (
+              <form className="outreach-delivery" onSubmit={event => void sendDraft(event)}>
+                <h4>Send with résumé</h4>
+                {mailbox?.state === "ready" ? <p>From {mailbox.sender}</p> :
+                  mailbox?.state === "sign_in" ? <p><a href="/login">Sign in to the account linked to your mailbox</a> to send.</p> :
+                    mailbox?.state === "unconfigured" ? <p>Email delivery is disabled until the outreach SMTP settings are configured.</p> :
+                      <p>{mailboxError ? "Could not check email delivery settings." : "Checking email delivery settings…"}</p>}
+                <label>Recipient email
+                  <input className="outreach-mail-field" type="email" required value={recipient}
+                    disabled={sending || sent} readOnly={!!linkedContact}
+                    onChange={event => setRecipient(event.target.value)} list={linkedContact ? undefined : "outreach-recipients"} />
+                </label>
+                <datalist id="outreach-recipients">{contacts.filter(contact => contact.email).map(contact =>
+                  <option key={contact.id} value={contact.email ?? ""}>{contact.name}</option>
+                )}</datalist>
+                <label>Résumé attachment
+                  <select className="outreach-mail-field" value={resumeId} disabled={sending || sent}
+                    required onChange={event => setResumeId(event.target.value)}>
+                    <option value="">Choose a résumé</option>
+                    {resumes.map(resume => <option key={resume.id} value={resume.id}>{resume.original_filename}</option>)}
+                  </select>
+                </label>
+                {!resumes.length && <a href="/resumes">Upload a résumé</a>}
+                <button className="btn btn-primary" disabled={loading || sending || sent || mailbox?.state !== "ready" ||
+                  !recipient.trim() || !resumeId || !generatedSubject.trim() || !generatedText.trim()}>
+                  {sent ? "Sent" : sending ? "Sending…" : "Send email"}
+                </button>
+                {linkedContact && <p>Linked to {linkedContact.name} in the recruiter CRM.</p>}
+                {sent && <p role="status">Your email and résumé were accepted by the mail server.
+                  {linkedContact && " The send was recorded in the CRM."}</p>}
+                {sendError && <p role="alert">{sendError}</p>}
+              </form>
             )}
 
             {modelUsed && (
@@ -404,6 +576,8 @@ export default function OutreachPage() {
                     <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 2 }}>
                       {c.role_title || "Recruiter"}
                       {c.email && ` · ✉ ${c.email}`}
+                      {savedSource(c.notes) && <span>{" · "}<a href={savedSource(c.notes)?.href}
+                        target="_blank" rel="noreferrer">Contact source ↗</a></span>}
                       {c.linkedin_url && (
                         <span>
                           {" "}· <a href={c.linkedin_url} target="_blank" rel="noreferrer" style={{ color: "var(--primary)" }}>LinkedIn ↗</a>
@@ -412,8 +586,12 @@ export default function OutreachPage() {
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
-                    <select
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                    {c.email
+                      ? <button type="button" className="btn btn-secondary" disabled={loading || sending}
+                          onClick={() => void composeFor(c)}>Compose email</button>
+                      : <span style={{ color: "var(--muted)", fontSize: ".8rem" }}>No email address</span>}
+                    <select aria-label={`Status for ${c.name}`}
                       value={c.status}
                       onChange={(e) => handleUpdateStatus(c.id, e.target.value)}
                       style={{
@@ -448,6 +626,8 @@ export default function OutreachPage() {
             <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100 }}>
               <form onSubmit={handleAddContact} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "1.5rem", maxWidth: 450, width: "100%" }}>
                 <h3 style={{ margin: "0 0 1rem" }}>Add Recruiter Contact</h3>
+                {savedSource(newContactForm.notes) && <p>Source: <a href={savedSource(newContactForm.notes)?.href}
+                  target="_blank" rel="noreferrer">{savedSource(newContactForm.notes)?.hostname}</a></p>}
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
                   <input
                     type="text"
