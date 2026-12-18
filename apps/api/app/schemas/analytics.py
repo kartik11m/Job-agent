@@ -2,8 +2,10 @@
 Pydantic Schemas for Funnel Analytics, Source ROI & Success Metrics (Phases 7 & 23).
 """
 
+from datetime import datetime
 from typing import Any
-from pydantic import BaseModel
+from uuid import UUID
+from pydantic import BaseModel, Field
 
 
 class SkillFrequency(BaseModel):
@@ -55,3 +57,27 @@ class AnalyticsROIResponse(BaseModel):
     best_source_by_yield: str | None
     best_source_by_conversion: str | None
     recommended_focus: str
+
+
+
+class MonthlyActivity(BaseModel):
+    month: str
+    tracked: int = 0
+    submitted: int = 0
+    statuses: dict[str, int] = Field(default_factory=dict)
+    transitions: dict[str, int] = Field(default_factory=dict)
+
+
+class AnalyticsMonthlyResponse(BaseModel):
+    months: list[MonthlyActivity]
+    statuses: dict[str, int]
+
+
+
+class StatusChangeDetail(BaseModel):
+    id: int
+    application_id: UUID
+    title: str
+    company_name: str
+    status: str
+    occurred_at: datetime
