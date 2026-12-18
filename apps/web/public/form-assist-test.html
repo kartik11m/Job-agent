@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Agent practice form</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef3f7; color: #19364a; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 44rem; margin: 3rem auto; padding: 0 1rem; }
+    h1 { margin: 0; font-size: clamp(1.65rem, 5vw, 2.25rem); }
+    p { margin: .45rem 0 1.25rem; }
+    form { display: grid; gap: 1.1rem; padding: clamp(1rem, 4vw, 2rem); border: 1px solid #c2d3df; border-radius: 12px; background: white; }
+    label { display: grid; gap: .35rem; font-weight: 600; }
+    input, select, textarea, button { padding: .55rem .7rem; color: inherit; font: inherit; background: #fff; border: 1px solid #8aa5b8; border-radius: 6px; }
+    textarea { width: 100%; resize: vertical; }
+    button { justify-self: start; cursor: pointer; }
+    :focus-visible { outline: 2px solid #2466aa; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Job Agent practice form</h1>
+    <p>Open the extension and click <strong>Fill this form</strong>. Use <strong>Reset form</strong> to repeat the test.</p>
+    <form>
+      <label>Full name <input name="full-name" autocomplete="name"></label>
+      <label>Which programming language do you prefer?
+        <select name="preferred-language" required>
+          <option value="">Choose a language</option>
+          <option>TypeScript</option>
+          <option>Python</option>
+          <option>Java</option>
+        </select>
+      </label>
+      <label>Preferred programming language for backend development
+        <input name="backend-language">
+      </label>
+      <label>What is your preferred programming language?
+        <select name="limited-language-options" required>
+          <option value="">Choose a language</option>
+          <option>Go</option>
+          <option>Rust</option>
+        </select>
+      </label>
+      <label>Why are you interested in this software engineering internship?
+        <textarea name="internship-interest" rows="4" required></textarea>
+      </label>
+      <button type="reset">Reset form</button>
+    </form>
+  </main>
+</body>
+</html>
