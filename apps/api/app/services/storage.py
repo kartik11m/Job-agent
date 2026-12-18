@@ -110,3 +110,25 @@ def get_download_url(storage_key: str, bucket_name: str = S3_BUCKET, expires_in:
             pass
     # If using local fallback or presigned URL unavailable, return a relative API path
     return f"/api/v1/resumes/raw/{storage_key}"
+
+
+def read_file_bytes(storage_key: str, max_bytes: int) -> bytes:
+    root = LOCAL_FALLBACK_DIR.resolve()
+    local = Path(storage_key).resolve()
+    if not local.is_relative_to(root):
+        local = (root / storage_key.replace("/", "_")).resolve()
+    if local.is_relative_to(root) and local.is_file():
+        with local.open("rb") as file:
+            data = file.read(max_bytes + 1)
+    else:
+        client = get_s3_client()
+        if client is None:
+            raise FileNotFoundError("Upload is unavailable")
+        stream = client.get_object(Bucket=S3_BUCKET, Key=storage_key)["Body"]
+        try:
+            data = stream.read(max_bytes + 1)
+        finally:
+            stream.close()
+    if not data or len(data) > max_bytes:
+        raise ValueError("Upload is empty or exceeds the attachment size limit")
+    return data
