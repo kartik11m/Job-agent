@@ -63,6 +63,9 @@ export function JobSourcesModal({ isOpen, onClose, onSourcesUpdated }: JobSource
     }
   };
 
+  const employerBoards = ["ats_greenhouse", "ats_workable", "ats_lever", "ats_lever_eu", "ats_ashby", "ats_smartrecruiters"].includes(newType);
+  const needsBoardToken = employerBoards && !["ats_greenhouse", "ats_workable"].includes(newType);
+
   const handleAddSource = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
@@ -71,12 +74,14 @@ export function JobSourcesModal({ isOpen, onClose, onSourcesUpdated }: JobSource
       setAdding(true);
       const capabilities: Record<string, any> = {};
 
-      if (newType === "ats_greenhouse") {
+      if (employerBoards) {
         const tokens = boardTokens
           .split(",")
-          .map((t) => t.trim().toLowerCase())
+          .map((t) => needsBoardToken ? t.trim() : t.trim().toLowerCase())
           .filter(Boolean);
-        capabilities.board_tokens = tokens.length > 0 ? tokens : [newName.trim().toLowerCase()];
+        if (tokens.length > 0 || newType === "ats_greenhouse") {
+          capabilities.board_tokens = tokens.length > 0 ? tokens : [newName.trim().toLowerCase()];
+        }
       }
 
       await api.createJobSource({
@@ -363,25 +368,36 @@ export function JobSourcesModal({ isOpen, onClose, onSourcesUpdated }: JobSource
                     value={newType}
                     onChange={(e) => setNewType(e.target.value)}
                   >
+                    <option value="ats_lever">Lever employer boards</option>
+                    <option value="ats_lever_eu">Lever EU employer boards</option>
+                    <option value="ats_ashby">Ashby employer boards</option>
+                    <option value="ats_smartrecruiters">SmartRecruiters employer boards</option>
                     <option value="ats_greenhouse">Greenhouse Public ATS</option>
+                    <option value="ats_workable">Workable Public Jobs</option>
+                    <option value="feed_remoteok">Remote OK</option>
+                    <option value="feed_remotive">Remotive</option>
+                    <option value="feed_weworkremotely">We Work Remotely</option>
                     <option value="aggregator_arbeitnow">Arbeitnow Open Feed</option>
                   </select>
                 </div>
               </div>
 
-              {newType === "ats_greenhouse" && (
+              {employerBoards && (
                 <div className="form-group">
                   <label style={{ fontSize: "0.8rem" }}>
                     Company Board Slugs / Tokens (comma separated)
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. vercel, scale, stripe, datadog, figma"
+                    required={needsBoardToken}
+                    placeholder={needsBoardToken ? "Company board names, separated by commas" : newType === "ats_workable" ? "e.g. gsstech-group, prox-works" : "e.g. vercel, scale, stripe, datadog, figma"}
                     value={boardTokens}
                     onChange={(e) => setBoardTokens(e.target.value)}
                   />
                   <small style={{ color: "var(--muted)", fontSize: "0.72rem", marginTop: 4 }}>
-                    Corresponds to boards.greenhouse.io/[token]. Leave blank to use source name as slug.
+                    {needsBoardToken ? "Use the employer board name from the platform’s public careers page." : newType === "ats_workable"
+                      ? "Use the company slug from apply.workable.com. Leave blank to use the two example boards."
+                      : "Corresponds to boards.greenhouse.io/[token]. Leave blank to use source name as slug."}
                   </small>
                 </div>
               )}
