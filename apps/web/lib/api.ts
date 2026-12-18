@@ -114,6 +114,8 @@ export interface JobSourceItem {
 }
 
 export interface JobListing {
+  supports_autofill?: boolean;
+  matched_resume_skills?: string[];
   id: string;
   source_id: string;
   source_name: string;
@@ -229,7 +231,20 @@ export interface InterviewEventItem {
   updated_at: string;
 }
 
+export interface ChromeAppliedJob {
+  key: string;
+  url: string;
+  title: string;
+  company: string;
+  applied_at: string | null;
+  verified: boolean;
+  shared_url: boolean;
+}
+
 export interface ApplicationItem {
+  job_title?: string | null;
+  company_name?: string | null;
+  job_url?: string | null;
   id: string;
   user_id: string;
   job_listing_id: string;
@@ -492,20 +507,82 @@ const API_BASE =
     ? "/api/backend"
     : (process.env.API_INTERNAL_URL || "http://127.0.0.1:8000") + "/api/v1";
 
+export class SessionExpiredError extends Error {
+  constructor() {
+    super("Your session expired. Sign in again in another tab, then retry.");
+  }
+}
+
+function tokenSubject(token: string): string | undefined {
+  try {
+    return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
+  } catch {
+    return undefined;
+  }
+}
+
+const pendingRefreshes = new Map<string, Promise<string>>();
+
+function renewAccessToken(expired: string): Promise<string> {
+  const pending = pendingRefreshes.get(expired);
+  if (pending) return pending;
+
+  const storage = window.localStorage;
+  const originalRefresh = storage.getItem("ja_refresh_token");
+  async function renew() {
+    const current = storage.getItem("ja_access_token");
+    if (current !== expired) {
+      const subject = tokenSubject(expired);
+      if (current && subject && tokenSubject(current) === subject) return current;
+      throw new SessionExpiredError();
+    }
+    if (!originalRefresh || storage.getItem("ja_refresh_token") !== originalRefresh) throw new SessionExpiredError();
+    const response = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: originalRefresh }),
+    });
+    if (response.status === 401) throw new SessionExpiredError();
+    if (!response.ok) throw new Error("Could not renew your session. Try again.");
+    const tokens = await response.json() as { access_token: string; refresh_token: string };
+    if (storage.getItem("ja_access_token") !== expired || storage.getItem("ja_refresh_token") !== originalRefresh) {
+      throw new SessionExpiredError();
+    }
+    storage.setItem("ja_refresh_token", tokens.refresh_token);
+    storage.setItem("ja_access_token", tokens.access_token);
+    return tokens.access_token;
+  }
+  const promise = Promise.resolve(navigator.locks ? navigator.locks.request("job-agent-auth-refresh", renew) : renew())
+    .finally(() => pendingRefreshes.delete(expired));
+  pendingRefreshes.set(expired, promise);
+  return promise;
+}
+
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const isFormData = options?.body instanceof FormData;
   const headers: Record<string, string> = {
     ...((options?.headers as Record<string, string>) || {}),
   };
 
+  // Keep profile and application data scoped to the signed-in account. In
+  // local dev mode, requests without a token still use the single dev account.
+  const accessToken = typeof window !== "undefined"
+    ? window.localStorage.getItem("ja_access_token")
+    : null;
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
   if (!isFormData) {
     headers["Content-Type"] = "application/json";
   }
 
-  const res = await fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  const send = () => fetch(`${API_BASE}${endpoint}`, { ...options, headers });
+  let res = await send();
+  if (res.status === 401 && accessToken) {
+    const renewed = await renewAccessToken(accessToken);
+    headers.Authorization = `Bearer ${renewed}`;
+    res = await send();
+    if (res.status === 401) throw new SessionExpiredError();
+  }
 
   if (!res.ok) {
     const errorText = await res.text();
@@ -518,6 +595,8 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
 
   return res.json() as Promise<T>;
 }
+
+export type SavedGoogleJobStatus = "all" | "unapplied" | "applied";
 
 export const api = {
   getProfile: () => request<FullProfile>("/profile"),
@@ -578,8 +657,10 @@ export const api = {
   // AI Matching
   runBatchMatch: (limit = 50) =>
     request<BatchMatchResponse>(`/matches/run-all?limit=${limit}`),
-  matchSingleJob: (jobId: string) =>
-    request<MatchResult>(`/matches/job/${jobId}`),
+  listRecentMatchJobIds: (limit: number, signal: AbortSignal) =>
+    request<string[]>(`/matches/recent-job-ids?limit=${limit}`, { signal }),
+  matchSingleJob: (jobId: string, signal?: AbortSignal) =>
+    request<MatchResult>(`/matches/job/${jobId}`, { signal }),
   generateAnswer: (question: string, jobId?: string) =>
     request<AnswerResponse>("/matches/answer", {
       method: "POST",
@@ -587,12 +668,48 @@ export const api = {
     }),
 
   // Jobs
-  listJobs: (params?: { title?: string; company?: string; work_mode?: string; page?: number }) => {
+  markGoogleJobsApplied: (jobKeys: string[]) =>
+    request<{ tracked: number }>("/jobs/google-saved/bulk-applied", {
+      method: "POST",
+      body: JSON.stringify({ job_keys: jobKeys }),
+    }),
+  removeSavedGoogleJobs: (jobKeys: string[]) =>
+    request<{ removed: number }>("/jobs/google-saved/bulk-remove", {
+      method: "POST",
+      body: JSON.stringify({ job_keys: jobKeys }),
+    }),
+  removeSavedGoogleJob: (jobKey: string) =>
+    request<void>(`/jobs/google-saved/${encodeURIComponent(jobKey)}`, { method: "DELETE" }),
+  undoGoogleJobApplied: (jobKey: string) =>
+    request<{ tracker_retained: boolean }>(`/jobs/google-saved/${encodeURIComponent(jobKey)}/applied`, { method: "DELETE" }),
+  markGoogleJobApplied: (jobKey: string) =>
+    request<{ application_id: string }>(`/jobs/google-saved/${encodeURIComponent(jobKey)}/applied`, { method: "POST" }),
+  listSavedGoogleJobs: (page: number, query: string, applicationStatus: SavedGoogleJobStatus = "all") =>
+    request<{
+      jobs: { job_key: string; application_id: string | null; saved_at: string; title: string; company: string; location: string; apply_url: string | null }[];
+      has_more: boolean;
+    }>(`/jobs/google-saved?${new URLSearchParams({ page: String(page), query, application_status: applicationStatus })}`, { cache: "no-store" }),
+  searchGoogleJobs: (role: string, location: string, nextPageToken?: string) =>
+    request<{
+      remaining: number;
+      limit: number;
+      found: number;
+      added: number;
+      next_page_token: string | null;
+    }>(`/jobs/google-search?${new URLSearchParams({ role, location })}`, {
+      method: "POST",
+      body: nextPageToken ? JSON.stringify({ next_page_token: nextPageToken }) : undefined,
+    }),
+  listJobs: (params?: { title?: string; company?: string; work_mode?: string; country?: string; page?: number; supports_autofill?: boolean; page_size?: number; sort?: "recent" | "resume_fit" }) => {
     const searchParams = new URLSearchParams();
     if (params?.title) searchParams.append("title", params.title);
     if (params?.company) searchParams.append("company", params.company);
     if (params?.work_mode) searchParams.append("work_mode", params.work_mode);
+    if (params?.country) searchParams.set("country", params.country);
     if (params?.page) searchParams.append("page", String(params.page));
+    if (params?.page_size) searchParams.set("page_size", String(params.page_size));
+    if (params?.supports_autofill) searchParams.set("supports_autofill", "true");
+    if (params?.sort) searchParams.set("sort", params.sort);
     const qs = searchParams.toString();
     return request<JobListResponse>(`/jobs${qs ? `?${qs}` : ""}`);
   },
@@ -641,11 +758,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload || {}),
     }),
-  listApplications: (params?: { status?: string; page?: number; page_size?: number }) => {
+  getChromeAccount: () => request<{ id: string; label: string }>("/applications/chrome-account"),
+  createChromeSyncToken: () => request<{ token: string }>("/applications/chrome-sync-token", { method: "POST" }),
+  importChromeApplied: (records: ChromeAppliedJob[], accountId: string) =>
+    request<{ imported: number; existing: number; needs_review: number; invalid: number }>("/applications/import-chrome-applied", {
+      method: "POST",
+      headers: { "X-Job-Agent-Chrome-Account": accountId },
+      body: JSON.stringify(records),
+    }),
+  listApplications: (params?: { status?: string; search?: string; page?: number; page_size?: number }) => {
     const searchParams = new URLSearchParams();
     if (params?.status) searchParams.append("status", params.status);
     if (params?.page) searchParams.append("page", String(params.page));
     if (params?.page_size) searchParams.append("page_size", String(params.page_size));
+    if (params?.search) searchParams.set("search", params.search);
     const qs = searchParams.toString();
     return request<ApplicationListResponse>(`/applications${qs ? `?${qs}` : ""}`);
   },
@@ -722,7 +848,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+  getOutreachMailbox: () => request<{ state: "unconfigured" | "sign_in" | "ready"; sender: string | null }>("/outreach/mailbox"),
+  sendOutreach: (data: { request_id: string; recipient: string; subject: string; body: string; resume_id: string; contact_id?: string }) =>
+    request<{ status: "sent" }>("/outreach/send", { method: "POST", body: JSON.stringify(data) }),
   generateOutreachEmail: (data: {
+    intent?: "specific_role" | "openings";
+    resume_id?: string;
+    job_description?: string;
     recruiter_name: string;
     company_name: string;
     job_title: string;
@@ -742,6 +874,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+  findRecruitingContacts: (jobId: string, signal?: AbortSignal) =>
+    request<RecruitingContactSearch>(`/outreach/recruiting-contacts/${jobId}`, { signal }),
   listRecruiterContacts: () => request<RecruiterContact[]>("/outreach/contacts"),
   addRecruiterContact: (data: {
     company_name: string;
@@ -767,6 +901,12 @@ export const api = {
     }),
 
   // Analytics Funnel & Source ROI
+  getMonthlyChanges: (month: string, statuses: string[]) => {
+    const params = new URLSearchParams({ month });
+    statuses.forEach(status => params.append("statuses", status));
+    return request<StatusChangeDetail[]>(`/analytics/monthly/changes?${params}`);
+  },
+  getMonthlyAnalytics: (months: number) => request<AnalyticsMonthlyResponse>(`/analytics/monthly?months=${months}`),
   getFunnelAnalytics: () => request<AnalyticsFunnelResponse>("/analytics/funnel"),
   getSourcesROI: () => request<AnalyticsROIResponse>("/analytics/roi"),
 
@@ -840,3 +980,31 @@ export const api = {
   },
   getAuditSummary: () => request<AuditSummaryResponse>("/audit/summary"),
 };
+
+export interface AnalyticsMonthlyResponse {
+  months: { month: string; tracked: number; submitted: number; statuses: Record<string, number>; transitions: Record<string, number> }[];
+  statuses: Record<string, number>;
+}
+
+export interface StatusChangeDetail {
+  id: number;
+  application_id: string;
+  title: string;
+  company_name: string;
+  status: string;
+  occurred_at: string;
+}
+
+export interface RecruitingContactSearch {
+  checked_live_listing: boolean;
+  web_search: "unconfigured" | "unavailable" | "checked" | "ai_refined";
+  contacts: {
+    email: string;
+    source_url: string;
+    source_kind: "live_listing" | "imported_listing" | "web_search";
+    source_title: string;
+    category?: "recruiting" | "company_inbox";
+    excerpt: string;
+    saved: boolean;
+  }[];
+}
