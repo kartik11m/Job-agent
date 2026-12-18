@@ -12,7 +12,7 @@ class UserSettingsResponse(BaseModel):
     ollama_model: str = "llama3.2"
     gemini_api_key_masked: str | None = None
     has_gemini_key: bool = False
-    gemini_model: str = "gemini-1.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     auto_apply: bool = False
     max_daily_applications: int = 10
     minimum_match_score: int = 75
