@@ -123,7 +123,8 @@ export default function ResumesPage() {
     const printWindow = window.open("", "_blank");
     if (!printWindow) return;
 
-    const htmlContent = markdown
+    const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const htmlContent = escapeHtml(markdown)
       .replace(/^# (.*$)/gim, '<h1 style="font-size:24px;margin-bottom:8px;border-bottom:2px solid #333;padding-bottom:4px;">$1</h1>')
       .replace(/^## (.*$)/gim, '<h2 style="font-size:16px;margin-top:16px;margin-bottom:6px;border-bottom:1px solid #ccc;text-transform:uppercase;letter-spacing:0.5px;">$1</h2>')
       .replace(/^\*\*([^*]+)\*\*/gim, '<strong>$1</strong>')
@@ -134,7 +135,7 @@ export default function ResumesPage() {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Resume - ${title} - ${company}</title>
+          <title>Resume - ${escapeHtml(title)} - ${escapeHtml(company)}</title>
           <style>
             @page { margin: 20mm; size: A4; }
             body {
@@ -144,6 +145,7 @@ export default function ResumesPage() {
               line-height: 1.5;
               font-size: 11pt;
               padding: 24px;
+              white-space: pre-wrap;
             }
             h1, h2, h3 { color: #000; }
             ul { padding-left: 20px; margin: 6px 0; }
@@ -442,7 +444,7 @@ export default function ResumesPage() {
                 {/* Score meter */}
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
                   <div>
-                    <div style={{ fontSize: "0.8rem", color: "var(--muted)" }}>Predicted ATS Match</div>
+                    <div style={{ fontSize: "0.8rem", color: "var(--muted)" }}>Job keyword coverage</div>
                     <div style={{ fontSize: "1.8rem", fontWeight: 800, color: tailorResult.ats_score >= 80 ? "#22c55e" : "#f59e0b" }}>
                       {tailorResult.ats_score}%
                     </div>
