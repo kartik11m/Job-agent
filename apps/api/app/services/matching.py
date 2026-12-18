@@ -20,6 +20,7 @@ from app.db import (
     CandidateProfile,
     Experience,
     JobListing,
+    JobSource,
     JobPreference,
     Resume,
     Skill,
@@ -32,7 +33,9 @@ from app.services.ai_provider import AIProvider, JobRequirements, MatchExplanati
 # Profile summary builder
 # ---------------------------------------------------------------------------
 
-async def build_profile_summary(user_id: UUID, db: AsyncSession) -> tuple[str, list[str]]:
+async def build_profile_summary(
+    user_id: UUID, db: AsyncSession, *, resume_character_limit: int = 1500
+) -> tuple[str, list[str]]:
     """Return a text summary and skill list for the candidate."""
     profile_q = select(CandidateProfile).where(CandidateProfile.user_id == user_id)
     profile = (await db.execute(profile_q)).scalar_one_or_none()
@@ -72,7 +75,7 @@ async def build_profile_summary(user_id: UUID, db: AsyncSession) -> tuple[str, l
     )
     primary_resume = (await db.execute(resume_q)).scalar_one_or_none()
     if primary_resume and primary_resume.extracted_text:
-        parts.append(primary_resume.extracted_text[:1500])
+        parts.append("Primary resume:\n" + primary_resume.extracted_text[:resume_character_limit])
 
     skill_names_list = [s.name for s in skills]
     return "\n".join(parts), skill_names_list
@@ -201,6 +204,7 @@ async def batch_match_all_jobs(
     # Load all jobs (limit to most recent)
     jobs_q = (
         select(JobListing)
+        .where(JobListing.source.has(JobSource.source_type != "chrome_history"))
         .order_by(JobListing.created_at.desc())
         .limit(limit)
     )
