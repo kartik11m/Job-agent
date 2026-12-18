@@ -9,6 +9,7 @@ import {
   FullProfile,
   JobPreferences,
   SkillItem,
+  SessionExpiredError,
 } from "@/lib/api";
 import { CompletenessBar } from "@/components/CompletenessBar";
 
@@ -24,6 +25,9 @@ const STEPS = [
 export default function OnboardingPage() {
   const [currentStep, setCurrentStep] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [savingExperience, setSavingExperience] = useState(false);
+  const [experienceError, setExperienceError] = useState("");
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Profile States
@@ -158,7 +162,10 @@ export default function OnboardingPage() {
   // Step 3: Add Experience
   const handleAddExperience = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!expForm.company_name || !expForm.title) return;
+    if (savingExperience || !expForm.company_name || !expForm.title) return;
+    setSavingExperience(true);
+    setExperienceError("");
+    setNeedsSignIn(false);
     try {
       const created = await api.addExperience(expForm);
       setProfile((prev) => ({
@@ -175,8 +182,11 @@ export default function OnboardingPage() {
       });
       await refreshCompleteness();
       showToast("Experience added!");
-    } catch (err: any) {
-      alert("Error adding experience: " + err.message);
+    } catch (error) {
+      setNeedsSignIn(error instanceof SessionExpiredError);
+      setExperienceError(error instanceof Error ? error.message : "Could not add the experience. Try again.");
+    } finally {
+      setSavingExperience(false);
     }
   };
 
@@ -671,8 +681,12 @@ export default function OnboardingPage() {
                   />
                 </div>
               </div>
-              <button type="submit" className="btn btn-secondary">
-                Add Experience Entry
+              {experienceError && <p role="alert">
+                {experienceError}{" "}
+                {needsSignIn && <a href="/login" target="_blank" rel="noopener">Open sign-in</a>}
+              </p>}
+              <button type="submit" className="btn btn-secondary" disabled={savingExperience}>
+                {savingExperience ? "Saving…" : "Add Experience Entry"}
               </button>
             </form>
 
