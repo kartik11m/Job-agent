@@ -1,7 +1,7 @@
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class MatchResultResponse(BaseModel):
@@ -38,6 +38,7 @@ class BatchMatchResponse(BaseModel):
 class AnswerRequest(BaseModel):
     question: str
     job_id: str | None = None
+    candidate_context: str | None = Field(default=None, max_length=12000)
 
 
 class AnswerResponse(BaseModel):
