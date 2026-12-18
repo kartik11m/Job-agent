@@ -19,6 +19,8 @@ import html
 import logging
 import os
 import smtplib
+import ssl
+from email.message import EmailMessage
 import time
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -286,3 +288,29 @@ def trigger_email_background(
                 backend=backend,
             )
         )
+
+
+def deliver_outreach_email(
+    host: str, port: int, sender: str, password: str, recipient: str,
+    subject: str, body: str, filename: str, attachment: bytes, content_type: str,
+) -> None:
+    message = EmailMessage()
+    message["From"] = sender
+    message["To"] = recipient
+    message["Subject"] = subject
+    message.set_content(body)
+    main_type, _, subtype = content_type.partition("/")
+    message.add_attachment(attachment, maintype=main_type, subtype=subtype, filename=filename)
+
+    tls = ssl.create_default_context()
+    if port == 465:
+        server = smtplib.SMTP_SSL(host, port, timeout=15, context=tls)
+    else:
+        server = smtplib.SMTP(host, port, timeout=15)
+    try:
+        if port != 465:
+            server.starttls(context=tls)
+        server.login(sender, password)
+        server.send_message(message, from_addr=sender, to_addrs=[recipient])
+    finally:
+        server.close()
