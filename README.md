@@ -11,7 +11,7 @@ An AI-powered job application, candidate profile matching, and orchestration pla
 * **Database & Vector Search:** PostgreSQL 16 with `pgvector` & `citext`
 * **Queue / Cache:** Redis 7 (BullMQ compatible)
 * **Object Storage:** MinIO (S3-compatible, self-hosted, local)
-* **AI Provider Protocol:** Mock (offline default) / Ollama (local free LLM) / Google Gemini (free-tier API)
+* **AI Provider Protocol:** Bundled Ollama (local model for Docker Compose) / Google Gemini (optional API key) / Mock fallback
 * **Automation Worker:** Playwright + TypeScript workers in an isolated container for authorized ATS flows (Greenhouse, Lever)
 
 ---
@@ -27,6 +27,7 @@ An AI-powered job application, candidate profile matching, and orchestration pla
    ```bash
    docker compose up --build --wait
    ```
+   On the first run, Compose downloads the Ollama image and the `llama3.2` and `nomic-embed-text` models in the background while the API and website start. Answer suggestions become available after the model download completes; later starts reuse the saved model volume.
 
 3. **Access Services:**
    * **Web Dashboard:** [http://localhost:3000](http://localhost:3000)
