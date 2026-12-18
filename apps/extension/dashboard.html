@@ -3,158 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <title>Job Agent — Auto-Pilot Dashboard</title>
-<style>
-  :root {
-    --bg: #090d16;
-    --card: #111827;
-    --border: #1f293d;
-    --primary: #38bdf8;
-    --success: #22c55e;
-    --warning: #f59e0b;
-    --danger: #ef4444;
-    --muted: #94a3b8;
-    --fg: #f1f5f9;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: var(--bg);
-    color: var(--fg);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    font-size: 14px;
-    min-height: 100vh;
-  }
-
-  header {
-    background: rgba(17,24,39,0.95);
-    border-bottom: 1px solid var(--border);
-    padding: 16px 32px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    backdrop-filter: blur(12px);
-  }
-  .brand { font-size: 18px; font-weight: 800; color: var(--primary); display: flex; align-items: center; gap: 8px; }
-  #globalStatus { font-size: 13px; color: var(--muted); max-width: 500px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .header-actions { display: flex; gap: 10px; align-items: center; }
-
-  .btn {
-    padding: 8px 18px;
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    border: none;
-    transition: all 0.15s;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .btn-green  { background: linear-gradient(135deg, #10b981, #059669); color: #fff; box-shadow: 0 2px 10px rgba(16,185,129,0.3); }
-  .btn-red    { background: #ef4444; color: #fff; }
-  .btn-ghost  { background: rgba(255,255,255,0.08); color: var(--fg); border: 1px solid var(--border); }
-  .btn-warning{ background: var(--warning); color: #000; font-weight: 700; }
-  .btn:hover  { opacity: 0.88; transform: translateY(-1px); }
-  .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
-
-  main { max-width: 1050px; margin: 0 auto; padding: 28px 24px; }
-
-  /* Running banner */
-  #runningBanner {
-    background: linear-gradient(90deg, rgba(16,185,129,0.15), rgba(56,189,248,0.15));
-    border: 1px solid rgba(16,185,129,0.3);
-    border-radius: 8px;
-    padding: 10px 16px;
-    margin-bottom: 24px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .pulse-dot {
-    width: 10px; height: 10px; border-radius: 50%;
-    background: var(--success); box-shadow: 0 0 10px var(--success);
-    animation: pulse 1.5s infinite;
-  }
-  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.4;} }
-
-  /* Stats grid */
-  .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
-  .stat-card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-    padding: 18px 20px; text-align: center;
-  }
-  .stat-num  { font-size: 2.2rem; font-weight: 800; line-height: 1; }
-  .stat-label{ font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 700; margin-top: 6px; letter-spacing: 0.05em; }
-  .c-green  { color: var(--success); }
-  .c-yellow { color: var(--warning); }
-  .c-red    { color: var(--danger); }
-  .c-blue   { color: var(--primary); }
-
-  /* Progress bar */
-  #progressSection { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 24px; }
-  #progressBar { background: rgba(255,255,255,0.08); border-radius: 999px; height: 8px; margin: 12px 0; overflow: hidden; }
-  #progressFill { height: 100%; background: linear-gradient(90deg, #38bdf8, #10b981); border-radius: 999px; transition: width 0.4s ease; }
-  #progressInfo { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
-
-  /* Tabs */
-  .tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
-  .tab {
-    padding: 10px 20px; border-radius: 8px 8px 0 0; font-size: 13px; font-weight: 600;
-    cursor: pointer; border: 1px solid transparent; border-bottom: none;
-    color: var(--muted); background: none; transition: all 0.15s;
-  }
-  .tab.active { background: var(--card); border-color: var(--border); color: var(--fg); }
-  .tab-badge { border-radius: 999px; padding: 2px 7px; font-size: 10px; font-weight: 700; margin-left: 6px; }
-
-  /* Job Cards */
-  .job-list { display: flex; flex-direction: column; gap: 12px; }
-  .job-card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-    padding: 16px 18px; display: flex; gap: 14px; align-items: flex-start;
-  }
-  .job-icon { font-size: 20px; flex-shrink: 0; margin-top: 2px; }
-  .job-info { flex: 1; min-width: 0; }
-  .job-title { font-weight: 700; font-size: 15px; }
-  .job-sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
-  .job-reason { margin-top: 6px; font-size: 12px; color: var(--muted); background: rgba(255,255,255,0.04); padding: 4px 8px; border-radius: 6px; display: inline-block; }
-
-  /* Pending Q&A form */
-  .pending-questions { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 14px; }
-  .q-group { margin-bottom: 12px; }
-  .q-label { font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
-  .q-input {
-    width: 100%; background: rgba(255,255,255,0.06); border: 1px solid var(--border);
-    border-radius: 6px; color: var(--fg); padding: 8px 12px; font-size: 13px; outline: none;
-    font-family: inherit;
-  }
-  .q-input:focus { border-color: var(--primary); }
-
-  /* Profile Form */
-  .profile-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .form-group { display: flex; flex-direction: column; gap: 5px; }
-  .form-group label { font-size: 12px; font-weight: 600; color: var(--muted); }
-  .form-group input, .form-group select {
-    background: rgba(255,255,255,0.06); border: 1px solid var(--border);
-    border-radius: 6px; color: var(--fg); padding: 8px 12px; font-size: 13px; outline: none;
-  }
-  .form-group input:focus, .form-group select:focus { border-color: var(--primary); }
-  .full-width { grid-column: 1 / -1; }
-
-  /* Empty state */
-  .empty { text-align: center; padding: 48px 20px; color: var(--muted); }
-  .empty-icon { font-size: 2.5rem; margin-bottom: 12px; }
-
-  .hidden { display: none !important; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#edf2f5">
+<link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
 
+<a class="skip-link" href="#main">Skip to applications</a>
 <header>
-  <div class="brand">⚡ Job Agent — Auto-Pilot</div>
+  <div class="brand">Job Agent</div>
   <div id="globalStatus">Loading status...</div>
   <div class="header-actions">
     <button class="btn btn-green" id="btnStartAP">🚀 Start Auto-Pilot</button>
@@ -163,7 +20,8 @@
   </div>
 </header>
 
-<main>
+<main id="main" tabindex="-1">
+  <h1>Application inbox</h1>
 
   <!-- Running banner -->
   <div id="runningBanner" class="hidden">
@@ -172,27 +30,8 @@
     <span style="margin-left:auto; font-size:12px; color:var(--muted);">Tab switching supported ✓</span>
   </div>
 
-  <!-- Stats Grid -->
-  <div class="stats-row">
-    <div class="stat-card">
-      <div class="stat-num c-blue" id="statTotal">0</div>
-      <div class="stat-label">Total Processed</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-num c-green" id="statApplied">0</div>
-      <div class="stat-label">Applied ✅</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-num c-yellow" id="statPending">0</div>
-      <div class="stat-label">Needs Info ⏸️</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-num c-red" id="statSkipped">0</div>
-      <div class="stat-label">Skipped ⏭️</div>
-    </div>
-  </div>
+  <details class="activity"><summary>Queue activity</summary>
 
-  <!-- Progress bar -->
   <div id="progressSection">
     <div style="display:flex; justify-content:space-between; align-items:center;">
       <strong>Auto-Pilot Queue Progress</strong>
@@ -205,24 +44,17 @@
     </div>
   </div>
 
+  </details>
   <!-- Tabs Navigation -->
-  <div class="tabs">
-    <button class="tab active" data-tab="applied">
-      Applied <span class="tab-badge" id="tab-badge-applied" style="background:var(--success); color:#000;">0</span>
-    </button>
-    <button class="tab" data-tab="pending">
-      Needs Info (Pending) <span class="tab-badge" id="tab-badge-pending" style="background:var(--warning); color:#000;">0</span>
-    </button>
-    <button class="tab" data-tab="skipped">
-      Skipped <span class="tab-badge" id="tab-badge-skipped" style="background:var(--border); color:var(--muted);">0</span>
-    </button>
-    <button class="tab" data-tab="profile">
-      Candidate Profile 👤
-    </button>
-  </div>
-
+  <nav class="tabs" aria-label="Application views">
+    <button class="tab active" data-tab="pending" aria-pressed="true">Pending <span id="tab-badge-pending">0</span></button>
+    <button class="tab" data-tab="applied" aria-pressed="false">Applied <span id="tab-badge-applied">0</span></button>
+    <button class="tab" data-tab="skipped" aria-pressed="false">Skipped <span id="tab-badge-skipped">0</span></button>
+    <button class="tab" data-tab="form-answers" aria-pressed="false">Form answers</button>
+    <button class="tab" data-tab="profile" aria-pressed="false">Profile</button>
+  </nav>
   <!-- TAB: Applied -->
-  <div id="tab-applied">
+  <div id="tab-applied" class="hidden">
     <div class="job-list" id="appliedList"></div>
     <div class="empty hidden" id="appliedEmpty">
       <div class="empty-icon">📭</div>
@@ -232,7 +64,37 @@
   </div>
 
   <!-- TAB: Pending (Needs Info) -->
-  <div id="tab-pending" class="hidden">
+  <div id="tab-pending">
+    <div class="inbox-tools"><h2>Needs your attention</h2>
+      <label for="pendingFilter">Find an application
+        <input type="search" id="pendingFilter" name="filter" autocomplete="off" placeholder="Role or company…">
+      </label>
+    </div>
+    <div class="pending-age-tools">
+      <label for="pendingAge">Pending since
+        <select id="pendingAge">
+          <option value="">Any date</option>
+          <option value="0">Today</option>
+          <option value="1">1 day ago</option>
+          <option value="3">3 days ago</option>
+          <option value="5">5 days ago</option>
+          <option value="7">7 days ago</option>
+          <option value="14">14 days ago</option>
+          <option value="30">30 days ago</option>
+        </select>
+      </label>
+      <label for="pendingAgeMode">Date match
+        <select id="pendingAgeMode">
+          <option value="older">That day or older</option>
+          <option value="exact">That day only</option>
+        </select>
+      </label>
+      <button type="button" class="btn btn-ghost" id="clearFilteredPending" disabled>Move matches to Skipped</button>
+    </div>
+    <p id="pendingBulkStatus" role="status"></p>
+    <label class="q-choice"><input id="autoRetryPending" type="checkbox"> Automatically retry and submit applications when profile answers cover every missing question</label>
+    <p id="pendingLinkStatus" role="status" hidden></p>
+    <p id="filterStatus" role="status"></p>
     <div class="job-list" id="pendingList"></div>
     <div class="empty hidden" id="pendingEmpty">
       <div class="empty-icon">🎉</div>
@@ -250,11 +112,51 @@
     </div>
   </div>
 
+  <section id="tab-form-answers" class="hidden saved-answers" aria-labelledby="formAnswersHeading">
+    <div class="inbox-tools">
+      <h2 id="formAnswersHeading">Form answers</h2>
+      <button type="button" class="btn btn-primary" id="formAnswerAdd">Add answer</button>
+      <label for="formAnswerSearch">Search saved answers
+        <input id="formAnswerSearch" type="search" placeholder="Question or answer">
+      </label>
+    </div>
+    <p id="formAnswerStatus" role="status"></p>
+    <form id="formAnswerEditor" hidden>
+      <div id="formAnswerNewQuestion" hidden>
+        <label for="formAnswerLabel">Question as it appears on the form</label>
+        <input id="formAnswerLabel" maxlength="300" placeholder="e.g. What is your preferred programming language?" disabled required>
+      </div>
+      <p id="formAnswerQuestion" hidden></p>
+      <label for="formAnswerValue">Answer</label>
+      <textarea id="formAnswerValue" rows="4" maxlength="3000" required></textarea>
+      <div class="form-answer-actions">
+        <button type="button" id="formAnswerSuggest" class="btn btn-ghost">Suggest answer</button>
+        <label for="formAnswerDraftLength" class="form-answer-length">Draft length
+          <select id="formAnswerDraftLength">
+            <option value="short">Short</option>
+            <option value="medium" selected>Medium</option>
+            <option value="detailed">Detailed</option>
+          </select>
+        </label>
+        <button type="submit" class="btn btn-primary">Save changes</button>
+        <button type="button" id="formAnswerCancel" class="btn btn-ghost">Cancel</button>
+      </div>
+      <p id="formAnswerDraftStatus" role="status"></p>
+      <div id="formAnswerDraft" hidden>
+        <strong>AI draft</strong>
+        <p id="formAnswerDraftText"></p>
+        <button type="button" id="formAnswerUseDraft" class="btn btn-ghost">Use draft</button>
+      </div>
+    </form>
+    <ul id="formAnswerList"></ul>
+  </section>
+
   <!-- TAB: Profile Editor -->
   <div id="tab-profile" class="hidden">
+    <section class="saved-answers"><h2>Saved answers</h2><dl id="savedProfileAnswers"></dl></section>
     <div style="background:var(--card); border:1px solid var(--border); border-radius:12px; padding:24px;">
       <div style="margin-bottom:18px;">
-        <h3 style="font-size:16px;">Candidate Profile for Auto-Apply</h3>
+        <h2>Candidate profile</h2>
         <p style="font-size:12px; color:var(--muted); margin-top:4px;">
           This data is used by Auto-Pilot to autofill applications. Edits save directly into the extension and persist across sessions.
         </p>
@@ -262,46 +164,51 @@
 
       <div class="profile-form-grid">
         <div class="form-group">
-          <label>Full Name *</label>
-          <input type="text" id="profFullName" placeholder="e.g. Kartik Sharma">
+          <label for="profFullName">Full Name *</label>
+          <input type="text" id="profFullName" name="profFullName" placeholder="e.g. Kartik Sharma">
         </div>
         <div class="form-group">
-          <label>Email Address *</label>
-          <input type="email" id="profEmail" placeholder="e.g. kartik@example.com">
+          <label for="profEmail">Email Address *</label>
+          <input type="email" id="profEmail" name="profEmail" placeholder="e.g. kartik@example.com">
         </div>
         <div class="form-group">
-          <label>Phone Number *</label>
-          <input type="tel" id="profPhone" placeholder="e.g. +91 98765 43210">
+          <label for="profPhone">Phone Number *</label>
+          <input type="tel" id="profPhone" name="profPhone" placeholder="e.g. +91 98765 43210">
         </div>
         <div class="form-group">
-          <label>Current Location *</label>
-          <input type="text" id="profLocation" placeholder="e.g. Bengaluru, India">
+          <label for="profLocation">Current Location *</label>
+          <input type="text" id="profLocation" name="profLocation" placeholder="e.g. Bengaluru, India">
         </div>
         <div class="form-group">
-          <label>Years of Experience</label>
-          <input type="number" id="profExpYears" min="0" max="40" placeholder="Only if verified">
+          <label for="profExpYears">Years of Experience</label>
+          <input type="number" id="profExpYears" name="profExpYears" min="0" max="40" placeholder="Only if verified">
         </div>
         <div class="form-group">
-          <label>Notice Period (Days)</label>
-          <input type="number" id="profNotice" min="0" max="90" placeholder="Only if verified">
+          <label for="profNotice">Notice Period (Days)</label>
+          <input type="number" id="profNotice" name="profNotice" min="0" max="90" placeholder="Only if verified">
         </div>
         <div class="form-group">
-          <label>LinkedIn Profile URL</label>
-          <input type="url" id="profLinkedIn" placeholder="https://linkedin.com/in/username">
+          <label for="profLinkedIn">LinkedIn Profile URL</label>
+          <input type="url" id="profLinkedIn" name="profLinkedIn" placeholder="https://linkedin.com/in/username">
         </div>
         <div class="form-group">
-          <label>GitHub Profile URL</label>
-          <input type="url" id="profGitHub" placeholder="https://github.com/username">
+          <label for="profGitHub">GitHub Profile URL</label>
+          <input type="url" id="profGitHub" name="profGitHub" placeholder="https://github.com/username">
         </div>
         <div class="form-group full-width">
-          <label>Portfolio / Personal Website</label>
-          <input type="url" id="profPortfolio" placeholder="https://yourportfolio.dev">
+          <label for="profPortfolio">Portfolio / Personal Website</label>
+          <input type="url" id="profPortfolio" name="profPortfolio" placeholder="https://yourportfolio.dev">
+        </div>
+        <div class="form-group full-width">
+          <label for="profAnswerContext">Resume / background for answer suggestions</label>
+          <textarea id="profAnswerContext" name="profAnswerContext" rows="8" maxlength="12000" placeholder="Paste resume text or relevant details such as education, projects, skills, experience, and links. Suggestions will use this only when you click Suggest answer."></textarea>
+          <small style="color:var(--muted);">Stored in this extension on this browser. It is sent to the Job Agent API only when you request an answer suggestion. Please review each draft.</small>
         </div>
       </div>
 
       <div style="margin-top:20px; display:flex; justify-content:space-between; align-items:center;">
         <button class="btn btn-green" id="btnSaveProfile">💾 Save Profile</button>
-        <span id="profSaveNotice" style="font-size:12px; color:var(--success); display:none;">✓ Profile saved successfully!</span>
+        <span id="profSaveNotice" role="status" style="font-size:12px; color:var(--success); display:none;">✓ Profile saved successfully!</span>
       </div>
     </div>
   </div>
