@@ -619,7 +619,7 @@ class UserSettings(Base):
     ollama_model: Mapped[str] = mapped_column(String(100), default="llama3.2", nullable=False)
     gemini_api_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     gemini_model: Mapped[str] = mapped_column(
-        String(100), default="gemini-1.5-flash", nullable=False
+        String(100), default="gemini-3.8-flash", nullable=False
     )
     auto_apply: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     max_daily_applications: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
