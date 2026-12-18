@@ -23,6 +23,8 @@ from app.services.email_service import deliver_email_payload
 from app.services.webhook import deliver_webhook_payload
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+RETIRED_GEMINI_MODELS = {"gemini-1.5-flash", "gemini-1.5-pro"}
 
 
 def _mask_api_key(key: str | None) -> str | None:
@@ -43,7 +45,7 @@ async def _get_or_create_settings(user: User, db: AsyncSession) -> UserSettings:
             ai_provider="mock",
             ollama_base_url="http://localhost:11434",
             ollama_model="llama3.2",
-            gemini_model="gemini-1.5-flash",
+            gemini_model=DEFAULT_GEMINI_MODEL,
             auto_apply=False,
             max_daily_applications=10,
             minimum_match_score=75,
@@ -53,6 +55,11 @@ async def _get_or_create_settings(user: User, db: AsyncSession) -> UserSettings:
             notify_in_app=True,
         )
         db.add(settings)
+        await db.commit()
+        await db.refresh(settings)
+    elif settings.gemini_model in RETIRED_GEMINI_MODELS:
+        # Keep existing installations working after Google's Gemini 1.5 shutdown.
+        settings.gemini_model = DEFAULT_GEMINI_MODEL
         await db.commit()
         await db.refresh(settings)
     return settings
@@ -112,7 +119,11 @@ async def update_settings(
         val = payload.gemini_api_key.strip()
         settings.gemini_api_key = val if val and val != "CLEAR" else None
     if payload.gemini_model is not None:
-        settings.gemini_model = payload.gemini_model
+        settings.gemini_model = (
+            DEFAULT_GEMINI_MODEL
+            if payload.gemini_model in RETIRED_GEMINI_MODELS
+            else payload.gemini_model
+        )
     if payload.auto_apply is not None:
         settings.auto_apply = payload.auto_apply
     if payload.max_daily_applications is not None:
@@ -139,6 +150,7 @@ async def update_settings(
     await record_audit_event(
         db=db,
         action="settings.updated",
+        entity_type="user_settings",
         actor_type="user",
         user_id=user.id,
         details={
@@ -180,6 +192,14 @@ async def test_ai_connection(
             model=model,
         )
 
+        answer = await provider.generate_application_answer(
+            "Reply with exactly: OK",
+            {"summary": "Connectivity check; no candidate data."},
+        )
+        if not answer or answer.strip().lower().startswith((
+            "[gemini error", "[gemini temporarily unavailable", "[no gemini_api_key"
+        )):
+            raise RuntimeError(answer or "The provider returned an empty answer.")
         embedding = await provider.generate_embedding("Ping connectivity test")
         latency_ms = int((time.perf_counter() - start_time) * 1000)
 
@@ -195,12 +215,15 @@ async def test_ai_connection(
         )
     except Exception as e:
         latency_ms = int((time.perf_counter() - start_time) * 1000)
+        error_text = str(e)
+        if "503" in error_text and provider_type == "gemini":
+            error_text = "Gemini is temporarily overloaded (HTTP 503). Retry the connection test in a moment."
         return AITestResponse(
             success=False,
             provider=provider_type,
             model=model or "unknown",
             latency_ms=latency_ms,
-            message=f"Connection failed: {str(e)}",
+            message=f"Connection failed: {error_text}",
         )
 
 
