@@ -19,15 +19,17 @@ import csv
 import hashlib
 import io
 from datetime import datetime, timezone
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.db import ActionRequiredItem, Application, ApplicationAnswer, CandidateProfile, InterviewEvent, JobListing, Resume, User
-from app.dependencies import get_current_user, get_db, get_redis
+from app.db import ActionRequiredItem, Application, ApplicationAnswer, CandidateProfile, InterviewEvent, JobListing, JobSource, Resume, User
+from app.dependencies import DEV_USER_EMAIL, get_current_user, get_db, get_redis
+from app.services.auth_service import AuthService
 from app.services.notifications import dispatch_notification
 from app.services.queue import enqueue_submission_job
 from app.schemas.application import (
@@ -39,6 +41,8 @@ from app.schemas.application import (
     ApplicationStats,
     ApplicationStatusTransition,
     AnswerApprovalRequest,
+    ChromeAppliedImportResult,
+    ChromeAppliedJob,
     InterviewEventCreate,
     InterviewEventResponse,
     InterviewEventUpdate,
@@ -187,6 +191,149 @@ async def get_application_stats(
     )
 
 
+@router.get("/chrome-account")
+async def chrome_account(user: User = Depends(get_current_user)):
+    return chrome_identity(user)
+
+
+def chrome_identity(user: User) -> dict[str, str]:
+    return {
+        "id": "local" if user.email.casefold() == DEV_USER_EMAIL.casefold() else str(user.id),
+        "label": "Local Chrome history" if user.email.casefold() == DEV_USER_EMAIL.casefold() else user.email,
+    }
+
+
+@router.get("/chrome-account/verify")
+async def verify_chrome_account(
+    authorization: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    scheme, _, token = (authorization or "").partition(" ")
+    claims = AuthService.verify_chrome_sync_token(token) if scheme.lower() == "bearer" and token else None
+    if not claims:
+        raise HTTPException(401, detail="Invalid Chrome account token.")
+    try:
+        account_id = UUID(claims["tracker_user"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(401, detail="Invalid Chrome account identity.") from None
+    user = await db.scalar(select(User).where(User.id == account_id, User.deleted_at.is_(None)))
+    if not user:
+        raise HTTPException(401, detail="Account not found.")
+    return chrome_identity(user)
+
+
+@router.post("/chrome-sync-token")
+async def create_chrome_sync_token(user: User = Depends(get_current_user)):
+    return {"token": AuthService.create_chrome_sync_token(user.id)}
+
+
+@router.post("/chrome-sync", response_model=ChromeAppliedImportResult)
+async def background_chrome_sync(
+    records: list[ChromeAppliedJob],
+    authorization: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    scheme, _, token = (authorization or "").partition(" ")
+    claims = AuthService.verify_chrome_sync_token(token) if scheme.lower() == "bearer" and token else None
+    if not claims:
+        raise HTTPException(401, detail="Reconnect Chrome sync from the web tracker.")
+    try:
+        user_id = UUID(claims.get("tracker_user", ""))
+    except (ValueError, TypeError):
+        raise HTTPException(401, detail="Invalid Chrome sync identity.")
+    user = await db.scalar(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
+    if user is None:
+        raise HTTPException(401, detail="Tracker account not found.")
+    return await import_chrome_applied(records, user, db)
+
+
+@router.post("/import-chrome-applied", response_model=ChromeAppliedImportResult)
+async def import_chrome_applied(
+    records: list[ChromeAppliedJob],
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    chrome_account_id: str | None = Header(None, alias="X-Job-Agent-Chrome-Account"),
+):
+    if chrome_account_id is not None and chrome_account_id != chrome_identity(user)["id"]:
+        raise HTTPException(409, detail="The signed-in account changed. Reconnect Chrome before importing.")
+    if len(records) > 500:
+        raise HTTPException(422, detail="Import at most 500 Chrome records at a time.")
+
+    counts = ChromeAppliedImportResult(imported=0, existing=0, needs_review=0, invalid=0)
+    if not records:
+        return counts
+
+    # Serialize imports so repeat clicks and concurrent requests reuse the same records.
+    await db.execute(select(func.pg_advisory_xact_lock(682349145)))
+    source = await db.scalar(select(JobSource).where(JobSource.source_type == "chrome_history"))
+    if source is None:
+        source = JobSource(name="Chrome application history", source_type="chrome_history", is_enabled=False)
+        db.add(source)
+        await db.flush()
+
+    for record in records:
+        try:
+            url = urlsplit(record.url)
+            if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
+                raise ValueError("Invalid application URL")
+            query = urlencode(sorted(
+                (key, value) for key, value in parse_qsl(url.query, keep_blank_values=True)
+                if not key.lower().startswith("utm_") and key.lower() not in {"gh_src", "lever-source"}
+            ))
+            canonical = urlunsplit((url.scheme, url.netloc.lower(), url.path.rstrip("/"), query, ""))
+            trailing_slash = urlunsplit((url.scheme, url.netloc.lower(), url.path.rstrip("/") + "/", query, ""))
+        except ValueError:
+            counts.invalid += 1
+            continue
+
+        identity = record.key if record.shared_url else canonical
+        job_key = hashlib.sha256(identity.encode()).hexdigest()
+        application_key = f"chrome:{user.id}:{job_key}"
+        already_imported = await db.scalar(select(Application.id).where(Application.idempotency_key == application_key))
+        if already_imported is not None:
+            counts.existing += 1
+            continue
+        listing = await db.scalar(select(JobListing).where(
+            JobListing.source_id == source.id, JobListing.external_id == job_key,
+        ))
+        if not record.shared_url:
+            matching = select(JobListing).where(JobListing.canonical_url.in_((
+                record.url, canonical, trailing_slash,
+            )))
+            existing_application = await db.scalar(
+                select(Application.id).join(JobListing, Application.job_listing_id == JobListing.id)
+                .where(Application.user_id == user.id, JobListing.id.in_(matching.with_only_columns(JobListing.id)))
+                .limit(1)
+            )
+            if existing_application is not None:
+                counts.existing += 1
+                continue
+            if listing is None:
+                listing = await db.scalar(matching.order_by(JobListing.created_at, JobListing.id).limit(1))
+
+        if listing is None:
+            listing = JobListing(source_id=source.id, external_id=job_key,
+                canonical_url=canonical, title=record.title, company_name=record.company,
+                description="", work_mode="Unknown", employment_type="Unknown", content_hash=job_key)
+            db.add(listing)
+            await db.flush()
+
+        applied_at = record.applied_at
+        if applied_at and applied_at.tzinfo is None:
+            applied_at = applied_at.replace(tzinfo=timezone.utc)
+        db.add(Application(
+            user_id=user.id, job_listing_id=listing.id,
+            application_mode="manual_link", idempotency_key=application_key,
+            status="submitted" if record.verified else "manual_required",
+            submitted_at=applied_at if record.verified else None,
+            notes="Imported from Chrome." if record.verified else "Imported from Chrome. Submission was not confirmed.",
+        ))
+        counts.imported += 1
+        counts.needs_review += int(not record.verified)
+    await db.commit()
+    return counts
+
+
 @router.get("/export")
 async def export_applications_csv(
     user: User = Depends(get_current_user),
@@ -247,6 +394,7 @@ async def export_applications_csv(
 @router.get("", response_model=ApplicationListResponse)
 async def list_applications(
     status_filter: str | None = Query(None, alias="status"),
+    search: str | None = Query(None, max_length=160),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
@@ -254,34 +402,42 @@ async def list_applications(
 ):
     """List all applications for the current user, optionally filtered by status."""
     base_q = (
-        select(Application)
+        select(Application, JobListing.title, JobListing.company_name, JobListing.canonical_url)
+        .join(JobListing, Application.job_listing_id == JobListing.id)
         .where(Application.user_id == user.id)
         .options(
             selectinload(Application.answers),
             selectinload(Application.action_items),
             selectinload(Application.interviews),
         )
-        .order_by(Application.created_at.desc())
+        .order_by(Application.created_at.desc(), Application.id)
     )
     if status_filter:
-        base_q = base_q.where(Application.status == status_filter)
+        statuses = [value.strip() for value in status_filter.split(",") if value.strip()]
+        base_q = base_q.where(Application.status.in_(statuses))
 
-    count_q = select(func.count(Application.id)).where(Application.user_id == user.id)
-    if status_filter:
-        count_q = count_q.where(Application.status == status_filter)
-
-    total_result = await db.execute(count_q)
-    total = total_result.scalar_one()
+    if search and search.strip():
+        term = search.strip()
+        base_q = base_q.where(
+            JobListing.title.icontains(term, autoescape=True) |
+            JobListing.company_name.icontains(term, autoescape=True)
+        )
+    total = await db.scalar(select(func.count()).select_from(base_q.order_by(None).subquery()))
 
     paged_q = base_q.offset((page - 1) * page_size).limit(page_size)
     result = await db.execute(paged_q)
-    items = result.scalars().all()
+    items = [
+        ApplicationResponse.model_validate(app).model_copy(update={
+            "job_title": title, "company_name": company, "job_url": url,
+        })
+        for app, title, company, url in result
+    ]
 
     return ApplicationListResponse(
         total=total,
         page=page,
         page_size=page_size,
-        items=list(items),
+        items=items,
     )
 
 
@@ -291,7 +447,13 @@ async def get_application(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _get_application_or_404(app_id, user, db)
+    app = await _get_application_or_404(app_id, user, db)
+    listing = await db.get(JobListing, app.job_listing_id)
+    return ApplicationResponse.model_validate(app).model_copy(update={
+        "job_title": listing.title if listing else None,
+        "company_name": listing.company_name if listing else None,
+        "job_url": listing.canonical_url if listing else None,
+    })
 
 
 @router.post("/{app_id}/approve", response_model=ApplicationResponse)
