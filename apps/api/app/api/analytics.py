@@ -3,15 +3,19 @@ Analytics & Funnel Metrics Router (Phases 7 & 23).
 """
 
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Any
-from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import Application, JobListing, JobSource, User
 from app.dependencies import get_current_user, get_db
 from app.schemas.analytics import (
     AnalyticsFunnelResponse,
+    AnalyticsMonthlyResponse,
+    StatusChangeDetail,
+    MonthlyActivity,
     AnalyticsROIResponse,
     ApplicationSuccessMetrics,
     JobSourceROI,
@@ -19,6 +23,89 @@ from app.schemas.analytics import (
 )
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
+
+
+@router.get("/monthly", response_model=AnalyticsMonthlyResponse)
+async def get_monthly_analytics(
+    months: int = Query(6, ge=1, le=24),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    local_zone = timezone(timedelta(hours=5, minutes=30))
+    now = datetime.now(local_zone)
+    current_month = now.year * 12 + now.month - 1
+    activity = {}
+    for month_index in range(current_month - months + 1, current_month + 1):
+        year, month = divmod(month_index, 12)
+        key = f"{year:04d}-{month + 1:02d}"
+        activity[key] = MonthlyActivity(month=key)
+    start = datetime.fromisoformat(f"{next(iter(activity))}-01").replace(tzinfo=local_zone)
+
+    status_rows = await db.execute(
+        select(Application.status, func.count(Application.id))
+        .where(Application.user_id == user.id)
+        .group_by(Application.status)
+    )
+    dated_rows = await db.execute(
+        select(Application.created_at, Application.submitted_at, Application.status)
+        .where(
+            Application.user_id == user.id,
+            (Application.created_at >= start) | (Application.submitted_at >= start),
+        )
+    )
+    for created_at, submitted_at, status in dated_rows:
+        for date, field in ((created_at, "tracked"), (submitted_at, "submitted")):
+            if date is None:
+                continue
+            if date.tzinfo is None:
+                date = date.replace(tzinfo=timezone.utc)
+            local_date = date.astimezone(local_zone)
+            month = activity.get(local_date.strftime("%Y-%m"))
+            if month is not None and local_date <= now:
+                setattr(month, field, getattr(month, field) + 1)
+                if field == "tracked":
+                    month.statuses[status] = month.statuses.get(status, 0) + 1
+
+    transitions = await db.execute(
+        text("""
+            SELECT to_char(event.occurred_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS month,
+                   event.status, count(*)
+            FROM application_status_events AS event
+            JOIN applications AS application ON application.id = event.application_id
+            WHERE application.user_id = :user_id
+              AND event.occurred_at >= :start AND event.occurred_at <= :now
+            GROUP BY 1, 2
+        """),
+        {"user_id": user.id, "start": start, "now": now},
+    )
+    for month, status, count in transitions:
+        activity[month].transitions[status] = count
+
+    return AnalyticsMonthlyResponse(months=list(activity.values()), statuses=dict(status_rows.all()))
+
+
+@router.get("/monthly/changes", response_model=list[StatusChangeDetail])
+async def get_monthly_changes(
+    month: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+    statuses: list[str] = Query(min_length=1),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    results = await db.execute(
+        text("""
+            SELECT event.id, event.application_id, listing.title, listing.company_name, event.status, event.occurred_at
+            FROM application_status_events AS event
+            JOIN applications AS application ON application.id = event.application_id
+            JOIN job_listings AS listing ON listing.id = application.job_listing_id
+            WHERE application.user_id = :user_id
+              AND event.status = ANY(CAST(:statuses AS text[]))
+              AND to_char(event.occurred_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') = :month
+              AND event.occurred_at <= statement_timestamp()
+            ORDER BY event.occurred_at DESC, event.id DESC
+        """),
+        {"user_id": user.id, "month": month, "statuses": statuses},
+    )
+    return [StatusChangeDetail(**row) for row in results.mappings()]
 
 
 @router.get("/funnel", response_model=AnalyticsFunnelResponse)
@@ -100,7 +187,7 @@ async def get_sources_roi(
     # 3. Count applications per source and per status
     apps_by_source_res = await db.execute(
         select(JobListing.source_id, Application.status, func.count(Application.id))
-        .join(Application, Application.job_id == JobListing.id)
+        .join(Application, Application.job_listing_id == JobListing.id)
         .where(Application.user_id == user.id)
         .group_by(JobListing.source_id, Application.status)
     )
@@ -187,7 +274,7 @@ async def get_sources_roi(
             JobSourceROI(
                 source_id=str(s.id),
                 source_name=s.name,
-                adapter_type=s.adapter_type,
+                adapter_type=s.source_type,
                 is_enabled=s.is_enabled,
                 jobs_discovered=discovered,
                 matches_found=matches,
