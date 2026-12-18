@@ -36,7 +36,7 @@ async def get_current_user(
     db: AsyncSession = Depends(get_db),
     authorization: str | None = Header(None),
 ) -> User:
-    """Derives the current user from a JWT Bearer token (production)
+    """Derives the current user from a JWT Bearer token when one is supplied,
     or falls back to the local dev user (AUTH_MODE=dev).
 
     Production flow:
@@ -50,8 +50,9 @@ async def get_current_user(
     """
     from app.services.auth_service import AuthService  # noqa: PLC0415
 
-    # ── Production: validate Bearer token ────────────────────────────────────
-    if AUTH_MODE.lower() != "dev" and authorization:
+    # Honor signed-in accounts in dev mode too. The local dev user remains the
+    # no-token fallback, but must not shadow a user's explicit login token.
+    if authorization:
         scheme, _, token = (authorization or "").partition(" ")
         if scheme.lower() != "bearer" or not token:
             raise HTTPException(
@@ -83,7 +84,7 @@ async def get_current_user(
         return user
 
     # ── Development fallback ─────────────────────────────────────────────────
-    if AUTH_MODE.lower() != "dev" and not authorization:
+    if AUTH_MODE.lower() != "dev":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required. Provide a valid Bearer token.",
