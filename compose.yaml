@@ -8,8 +8,18 @@ x-api: &api
     REDIS_URL: redis://redis:6379/0
     S3_ENDPOINT_URL: http://minio:9000
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-    USE_OLLAMA: ${USE_OLLAMA:-0}
-    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    USE_OLLAMA: "1"
+    OLLAMA_BASE_URL: http://ollama:11434
+    SERPAPI_API_KEY: ${SERPAPI_API_KEY:-}
+    OUTREACH_TAVILY_API_KEY: ${OUTREACH_TAVILY_API_KEY:-}
+    OUTREACH_SMTP_HOST: ${OUTREACH_SMTP_HOST:-}
+    OUTREACH_SMTP_PORT: ${OUTREACH_SMTP_PORT:-587}
+    OUTREACH_SMTP_USER: ${OUTREACH_SMTP_USER:-}
+    OUTREACH_SMTP_PASSWORD: ${OUTREACH_SMTP_PASSWORD:-}
+    OUTREACH_OWNER_EMAIL: ${OUTREACH_OWNER_EMAIL:-}
+    JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
+    JWT_SECRET_FILE: /var/lib/job-agent/web-session.key
+    CHROME_SYNC_KEY_FILE: /var/lib/job-agent/chrome-sync.key
 
 services:
   postgres:
@@ -50,6 +60,32 @@ services:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
 
+  # Local AI for application-answer suggestions; model weights persist in a
+  # named volume so they are downloaded only on the first startup.
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-data:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  ollama-model:
+    image: ollama/ollama:latest
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull llama3.2 && ollama pull nomic-embed-text"]
+    volumes:
+      - ollama-data:/root/.ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama:
+        condition: service_healthy
+
   migrate:
     <<: *api
     command: ["alembic", "upgrade", "head"]
@@ -59,6 +95,8 @@ services:
 
   api:
     <<: *api
+    volumes:
+      - chrome-sync-data:/var/lib/job-agent
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -105,5 +143,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  chrome-sync-data:
   postgres-data:
   object-data:
+  ollama-data:
