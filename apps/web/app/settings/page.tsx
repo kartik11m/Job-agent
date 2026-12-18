@@ -20,7 +20,7 @@ export default function SettingsPage() {
   const [ollamaBaseUrl, setOllamaBaseUrl] = useState<string>("http://localhost:11434");
   const [ollamaModel, setOllamaModel] = useState<string>("llama3.2");
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
-  const [geminiModel, setGeminiModel] = useState<string>("gemini-1.5-flash");
+  const [geminiModel, setGeminiModel] = useState<string>("gemini-3.8-flash");
   const [autoApply, setAutoApply] = useState<boolean>(false);
   const [maxDailyApplications, setMaxDailyApplications] = useState<number>(10);
   const [minimumMatchScore, setMinimumMatchScore] = useState<number>(75);
@@ -43,7 +43,7 @@ export default function SettingsPage() {
       setAiProvider(res.ai_provider);
       setOllamaBaseUrl(res.ollama_base_url || "http://localhost:11434");
       setOllamaModel(res.ollama_model || "llama3.2");
-      setGeminiModel(res.gemini_model || "gemini-1.5-flash");
+      setGeminiModel(res.gemini_model || "gemini-3.8-flash");
       setAutoApply(res.auto_apply);
       setMaxDailyApplications(res.max_daily_applications || 10);
       setMinimumMatchScore(res.minimum_match_score || 75);
@@ -296,7 +296,7 @@ export default function SettingsPage() {
                 </span>
               </div>
               <p style={{ fontSize: "0.78rem", color: "var(--muted)", margin: 0, lineHeight: 1.4 }}>
-                Gemini 1.5 Flash via Google AI Studio free tier (60 RPM, 1500 RPD).
+                Use a supported Gemini model for answer suggestions and analysis.
               </p>
             </div>
           </div>
@@ -353,8 +353,8 @@ export default function SettingsPage() {
                   value={geminiModel}
                   onChange={(e) => setGeminiModel(e.target.value)}
                 >
-                  <option value="gemini-1.5-flash">gemini-1.5-flash (Fastest & Free Tier Recommended)</option>
-                  <option value="gemini-1.5-pro">gemini-1.5-pro (Deep Multimodal Reasoning)</option>
+                  <option value="gemini-3.8-flash">gemini-3.8-flash (Recommended)</option>
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Lightweight)</option>
                 </select>
               </div>
             </div>
