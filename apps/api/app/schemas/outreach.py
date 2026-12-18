@@ -4,7 +4,8 @@ Pydantic Schemas for Recruiter Outreach & Cover Letter Generation (Phase 7).
 
 from datetime import datetime
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 # ─── Cover Letter ─────────────────────────────────────────────────────────────
@@ -26,6 +27,9 @@ class CoverLetterResponse(BaseModel):
 # ─── Recruiter Cold Email ─────────────────────────────────────────────────────
 
 class OutreachEmailRequest(BaseModel):
+    intent: Literal["specific_role", "openings"] = "specific_role"
+    resume_id: UUID | None = None
+    job_description: str | None = Field(default=None, max_length=10000)
     recruiter_name: str
     recruiter_role: str | None = "Recruiter"
     company_name: str
@@ -90,3 +94,21 @@ class RecruiterContactResponse(BaseModel):
     notes: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class OutreachSendRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    request_id: UUID
+    recipient: EmailStr
+    subject: str = Field(min_length=1, max_length=250)
+    body: str = Field(min_length=1, max_length=18000)
+    resume_id: UUID
+    contact_id: UUID | None = None
+
+    @field_validator("subject")
+    @classmethod
+    def validate_subject(cls, value: str) -> str:
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("Enter a single-line subject")
+        return value
