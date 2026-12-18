@@ -19,6 +19,9 @@ import hashlib
 import hmac
 import os
 import secrets
+import tempfile
+from functools import lru_cache
+from pathlib import Path
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -44,11 +47,40 @@ except ImportError:
 
 # ─────────────────────────────────────────────────────────────────────────────
 
-JWT_SECRET = os.getenv("JWT_SECRET_KEY", "CHANGE_ME_IN_PRODUCTION_" + secrets.token_hex(16))
+def _load_signing_key(filename: str) -> bytes:
+    path = Path(filename)
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        with tempfile.NamedTemporaryFile(dir=path.parent) as temp:
+            temp.write(secrets.token_bytes(32))
+            temp.flush()
+            try:
+                os.link(temp.name, path)
+            except FileExistsError:
+                pass
+        return path.read_bytes()
+
+
+def _jwt_secret() -> str:
+    configured = os.getenv("JWT_SECRET_KEY")
+    if configured:
+        return configured
+    filename = os.getenv("JWT_SECRET_FILE")
+    return _load_signing_key(filename).hex() if filename else secrets.token_hex(32)
+
+
+JWT_SECRET = _jwt_secret()
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
-ACCESS_TTL = int(os.getenv("ACCESS_TOKEN_TTL", "900"))       # 15 minutes
-REFRESH_TTL = int(os.getenv("REFRESH_TOKEN_TTL", "604800"))  # 7 days
-AUTH_MODE = os.getenv("AUTH_MODE", "dev")  # "dev" | "prod"
+ACCESS_TTL = int(os.getenv("ACCESS_TOKEN_TTL", "900"))
+REFRESH_TTL = int(os.getenv("REFRESH_TOKEN_TTL", "604800"))
+AUTH_MODE = os.getenv("AUTH_MODE", "dev")
+
+
+@lru_cache(maxsize=1)
+def _chrome_sync_signing_key() -> bytes:
+    filename = os.getenv("CHROME_SYNC_KEY_FILE")
+    return _load_signing_key(filename) if filename else JWT_SECRET.encode()
 
 
 class AuthService:
@@ -98,6 +130,28 @@ class AuthService:
             import json
             token = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
         return token, ACCESS_TTL
+
+    @staticmethod
+    def create_chrome_sync_token(user_id: UUID) -> str:
+        expires = int(time.time()) + 90 * 24 * 60 * 60
+        message = f"chrome-sync:{user_id}:{expires}:{secrets.token_hex(16)}"
+        signature = hmac.new(_chrome_sync_signing_key(), message.encode(), hashlib.sha256).hexdigest()
+        return f"{message}:{signature}"
+
+    @staticmethod
+    def verify_chrome_sync_token(token: str) -> dict[str, Any] | None:
+        try:
+            scope, user_id, expires, nonce, signature = token.split(":")
+            if scope != "chrome-sync" or int(expires) <= time.time():
+                return None
+            user = UUID(user_id)
+        except (TypeError, ValueError):
+            return None
+        message = f"{scope}:{user_id}:{expires}:{nonce}"
+        expected = hmac.new(_chrome_sync_signing_key(), message.encode(), hashlib.sha256).hexdigest()
+        if not signature.isascii() or not hmac.compare_digest(signature, expected):
+            return None
+        return {"tracker_user": str(user)}
 
     @staticmethod
     def create_refresh_token(user_id: UUID) -> tuple[str, str]:
