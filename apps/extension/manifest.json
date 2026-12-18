@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Job Agent Companion",
-  "version": "2.3.0",
-  "description": "Background Auto-Pilot for Indeed, LinkedIn, Naukri, Internshala — applies in the background while you switch tabs.",
+  "version": "2.4.11",
+  "description": "Background Auto-Pilot for Indeed, Greenhouse, LinkedIn, Naukri, Internshala, and Wellfound.",
   "background": {
     "service_worker": "background.js"
   },
   "permissions": [
     "activeTab",
+    "webNavigation",
     "scripting",
     "storage",
     "alarms",
@@ -17,17 +18,23 @@
   "side_panel": {
     "default_path": "dashboard.html"
   },
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
   "host_permissions": [
+    "https://jobs.workable.com/*",
     "http://localhost:8000/*",
     "http://127.0.0.1:8000/*",
     "*://*.greenhouse.io/*",
     "*://*.lever.co/*",
+    "https://jobs.ashbyhq.com/*",
+    "https://instahyre.com/*",
+    "https://www.instahyre.com/*",
     "*://*.linkedin.com/*",
     "*://*.myworkdayjobs.com/*",
     "*://*.naukri.com/*",
     "*://*.indeed.com/*",
     "*://*.indeed.co.in/*",
-    "*://*.internshala.com/*"
+    "*://*.internshala.com/*",
+    "*://*.wellfound.com/*"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -35,15 +42,24 @@
   },
   "content_scripts": [
     {
+      "matches": ["http://localhost/*", "http://127.0.0.1/*"],
+      "js": ["web-dashboard.js"]
+    },
+    {
       "matches": [
         "*://*.greenhouse.io/*",
         "*://*.lever.co/*",
+        "https://jobs.ashbyhq.com/*",
+        "https://apply.workable.com/*",
+        "https://instahyre.com/*",
+        "https://www.instahyre.com/*",
         "*://*.linkedin.com/*",
         "*://*.myworkdayjobs.com/*",
         "*://*.naukri.com/*",
         "*://*.indeed.com/*",
         "*://*.indeed.co.in/*",
-        "*://*.internshala.com/*"
+        "*://*.internshala.com/*",
+        "*://*.wellfound.com/*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"
@@ -51,8 +67,8 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["dashboard.html", "dashboard.js"],
-      "matches": ["<all_urls>"]
+      "resources": ["dashboard.html"],
+      "matches": ["http://localhost/*", "http://127.0.0.1/*"]
     }
   ]
 }
