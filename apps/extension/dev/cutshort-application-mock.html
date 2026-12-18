@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cutshort workflow mock</title>
+<style>
+  body { margin: 3rem auto; padding: 0 1rem; max-width: 48rem; font: 1rem/1.55 system-ui; color: #172033; background: #f2f5f9; }
+  article, dialog { background: white; border: 1px solid #c7d2e0; border-radius: .65rem; padding: 1rem 1.25rem; }
+  article { margin: .75rem 0; display: flex; justify-content: space-between; gap: 1rem; align-items: center; }
+  h2, p { margin: 0; }
+  h2 { font-size: 1.1rem; }
+  button, select, input { font: inherit; }
+  button { border-radius: .4rem; border: 1px solid #254376; background: #254376; color: white; padding: .35rem .75rem; cursor: pointer; }
+  button:disabled { opacity: .65; cursor: default; }
+  input, select { width: 100%; box-sizing: border-box; padding: .4rem; }
+  label { display: block; margin: .8rem 0; }
+  dialog { width: min(24rem, 80vw); }
+  dialog::backdrop { background: #14223880; }
+  #status { min-height: 1.5rem; margin-top: .75rem; }
+</style>
+<main>
+  <h1>Cutshort workflow mock</h1>
+  <p>Local simulation with fictional listings and test answers. Submissions update this page only.</p>
+  <button id="run" type="button">Run mock Auto-Pilot</button>
+  <p id="status" role="status"></p>
+  <section id="jobs" aria-label="Sample jobs"></section>
+</main>
+<dialog aria-labelledby="role">
+  <form>
+    <h2 id="role"></h2>
+    <label>Name <input name="name" required></label>
+    <label>Email <input name="email" type="email" required></label>
+    <label>Work preference
+      <select name="preference" required>
+        <option value="">Select an answer</option>
+        <option value="hybrid">Hybrid</option>
+        <option value="onsite">On-site</option>
+      </select>
+    </label>
+    <button type="submit">Submit mock application</button>
+    <button id="cancel" type="button">Cancel</button>
+  </form>
+</dialog>
+<script>
+  const jobs = [
+    { title: 'Junior Full Stack Developer', employer: 'Sample Studio', applied: false },
+    { title: 'Frontend Engineer', employer: 'Sample Labs', applied: true },
+    { title: 'Software Engineer I', employer: 'Sample Works', applied: false },
+  ];
+  const candidate = { name: 'Test Applicant', email: 'applicant@example.invalid', preference: 'hybrid' };
+  const list = document.querySelector('#jobs');
+  const status = document.querySelector('#status');
+  const run = document.querySelector('#run');
+  const dialog = document.querySelector('dialog');
+  const form = dialog.querySelector('form');
+  let currentJob = null;
+  let running = false;
+
+  function renderJobs() {
+    list.replaceChildren(...jobs.map(job => {
+      const card = document.createElement('article');
+      const details = document.createElement('div');
+      const title = document.createElement('h2');
+      const employer = document.createElement('p');
+      const apply = document.createElement('button');
+      title.textContent = job.title;
+      employer.textContent = job.employer;
+      apply.textContent = job.applied ? 'Applied' : 'Apply now';
+      apply.disabled = running || job.applied;
+      apply.addEventListener('click', () => openJob(job));
+      details.append(title, employer);
+      card.append(details, apply);
+      return card;
+    }));
+  }
+
+  function openJob(job) {
+    currentJob = job;
+    form.reset();
+    form.querySelector('#role').textContent = job.title;
+    dialog.showModal();
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!currentJob || currentJob.applied) return;
+    currentJob.applied = true;
+    status.textContent = 'Mock application saved for ' + currentJob.title + '.';
+    currentJob = null;
+    dialog.close();
+    renderJobs();
+  });
+
+  async function runAutoPilot(pause = () => new Promise(resolve => setTimeout(resolve, 500))) {
+    if (running || dialog.open) return;
+    running = true;
+    run.disabled = true;
+    renderJobs();
+    let submitted = 0;
+    let skipped = 0;
+    try {
+      for (const job of jobs) {
+        if (job.applied) {
+          skipped++;
+          continue;
+        }
+        openJob(job);
+        for (const [field, value] of Object.entries(candidate)) {
+          form.elements.namedItem(field).value = value;
+        }
+        await pause();
+        if (!dialog.open) {
+          status.textContent = 'Mock run cancelled.';
+          return;
+        }
+        form.requestSubmit();
+        if (!job.applied) {
+          status.textContent = 'Mock run paused for a missing or invalid answer.';
+          return;
+        }
+        submitted++;
+      }
+      status.textContent = 'Submitted ' + submitted + ' mock applications. Skipped ' + skipped + ' already applied.';
+    } finally {
+      running = false;
+      run.disabled = false;
+      renderJobs();
+    }
+  }
+
+  document.querySelector('#cancel').addEventListener('click', () => dialog.close());
+  run.addEventListener('click', () => runAutoPilot());
+  renderJobs();
+</script>
+</html>
