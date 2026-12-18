@@ -126,6 +126,9 @@ class ApplicationResponse(BaseModel):
 
     id: UUID
     user_id: UUID
+    job_title: str | None = None
+    company_name: str | None = None
+    job_url: str | None = None
     job_listing_id: UUID
     resume_id: UUID | None = None
     status: str
@@ -162,3 +165,20 @@ class ApplicationStats(BaseModel):
     interviewing: int = 0
     offered: int = 0
     rejected: int = 0
+
+
+class ChromeAppliedJob(BaseModel):
+    key: str = Field(min_length=1, max_length=1000)
+    url: str = Field(min_length=1, max_length=500)
+    title: str = Field(min_length=1, max_length=200)
+    company: str = Field(min_length=1, max_length=150)
+    applied_at: datetime | None = None
+    verified: bool = True
+    shared_url: bool = False
+
+
+class ChromeAppliedImportResult(BaseModel):
+    imported: int
+    existing: int
+    needs_review: int
+    invalid: int
