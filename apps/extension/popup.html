@@ -1,91 +1,95 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Job Agent</title>
 <style>
   :root {
-    --bg:#090d16;--card:#111827;--border:#1f293d;
-    --primary:#38bdf8;--success:#22c55e;--warning:#f59e0b;--danger:#ef4444;
-    --muted:#94a3b8;--fg:#f1f5f9;
+    color-scheme: light;
+    --bg: #f0f4f7;
+    --card: #ffffff;
+    --fg: #19364a;
+    --muted: #526879;
+    --border: #c8d5df;
+    --primary: #244f80;
+    --success: #276248;
+    --warning: #855312;
   }
-  *{box-sizing:border-box;margin:0;padding:0;}
-  body{width:320px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);padding:14px;font-size:13px;}
-
-  .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);}
-  .brand{font-weight:800;color:var(--primary);font-size:14px;display:flex;align-items:center;gap:5px;}
-  .api-status{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);}
-  .dot{width:7px;height:7px;border-radius:50%;background:var(--danger);}
-  .dot.connected{background:var(--success);box-shadow:0 0 5px rgba(34,197,94,.6);}
-
-  .profile-row{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;display:flex;align-items:center;gap:10px;}
-  .avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#38bdf8,#2563eb);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;}
-  #profileName{font-weight:700;font-size:13px;}
-  #profileEmail{font-size:10px;color:var(--muted);}
-
-  .platform-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:11px;}
-  #activePlatform{background:rgba(56,189,248,.12);color:var(--primary);padding:3px 8px;border-radius:999px;font-weight:700;}
-
-  .status-box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;}
-  #apStatus{color:var(--muted);line-height:1.4;}
-
-  .stats-mini{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;}
-  .stat-mini{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px;text-align:center;}
-  .stat-mini .n{font-size:1.4rem;font-weight:800;line-height:1;}
-  .stat-mini .l{font-size:9px;color:var(--muted);text-transform:uppercase;font-weight:700;margin-top:2px;}
-
-  .pending-alert{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;display:none;color:var(--warning);}
-
-  .btn{width:100%;padding:9px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;border:none;display:flex;align-items:center;justify-content:center;gap:6px;transition:all .15s;}
-  .btn-green{background:linear-gradient(135deg,#10b981,#059669);color:#fff;box-shadow:0 3px 10px rgba(16,185,129,.3);}
-  .btn-warning{background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;box-shadow:0 3px 10px rgba(245,158,11,.3);}
-  .btn-red{background:#ef4444;color:#fff;}
-  .btn-ghost{background:rgba(255,255,255,.07);color:var(--fg);border:1px solid var(--border);}
-  .btn:hover{opacity:.88;}
-  .btn:disabled{opacity:.45;cursor:not-allowed;}
-  .btn-row{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:7px;}
-  .mb8{margin-bottom:8px;}
-
-  .footer{margin-top:12px;text-align:center;font-size:10px;color:var(--muted);}
-  a{color:var(--primary);text-decoration:none;}
+  * { box-sizing: border-box; }
+  body {
+    width: 380px; margin: 0; padding: 22px;
+    background: var(--bg); color: var(--fg);
+    font: 14px/1.45 "Segoe UI", Roboto, sans-serif;
+  }
+  .header, .profile-row, .platform-row, .api-status, .footer {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .header, .platform-row, .footer { justify-content: space-between; }
+  .header { padding-bottom: 14px; margin-bottom:16px; border-bottom: 1px solid var(--border); }
+  .brand { font-size: 25px; font-weight: 650; letter-spacing: -.6px; }
+  .api-status, .platform-row, .footer, #profileEmail { color: var(--muted); font-size: 12px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+  .dot.connected { background: var(--success); }
+  .platform-row { margin: 14px 0 8px; }
+  #activePlatform { color: var(--fg); font-weight: 600; }
+  .status-box { padding: 12px 14px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 12px; }
+  .status-label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  #apStatus, #profileEmail { overflow-wrap: anywhere; }
+  .btn { width: 100%; min-height: 39px; border: 1px solid transparent; border-radius: 6px; padding: 8px; cursor: pointer; line-height: 1.35; font-family: inherit; font-size: 13px; font-weight: 600; }
+  .btn-green { background: var(--primary); color: #fff; }
+  .btn-warning { background: var(--warning); color: #342513; }
+  .btn-red { background: #f2b6af; color: #401c19; }
+  .btn-ghost, .btn-secondary { background: var(--card); color: var(--fg); border-color: var(--border); }
+  .btn:enabled:hover { filter: brightness(1.12); }
+  .btn:disabled { background: var(--card); color: var(--muted); border-color: var(--border); cursor: default; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .btn-row, .stats-mini { display: grid; gap: 8px; }
+  .btn-row { grid-template-columns: repeat(2, 1fr); }
+  .mb8 { margin-bottom: 8px; }
+  .stats-mini { grid-template-columns: repeat(3, 1fr); padding: 15px 0; margin-top: 8px; border-bottom: 1px solid var(--border); }
+  .n { font-size: 24px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .l { font-size: 12px; color: var(--muted); }
+  .profile-row { padding-top: 14px; }
+  .avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--card); color: var(--primary); font-weight: 700; }
+  #profileName { font-size: 13px; font-weight: 600; }
+  .footer { margin-top: 12px; }
+  a { color: var(--primary); }
+  .pending-alert { display: none; width:100%; text-align:left; background:#e3edf7; color:var(--fg); border:1px solid #c0d3e5; border-radius:10px; padding:14px; margin:0 0 14px; cursor:pointer; font:inherit; }
+  .pending-alert strong { display:block; font-size:15px; }
+  .pending-alert small { display:block; color:var(--muted); margin-top:3px; }
+  .pending-alert:hover { background:#d5e5f3; }
+  .profile-row > div:last-child { min-width:0; }
+  .stats-mini { margin-top:12px; padding:16px 0; }
+  .n { font-size:22px; }
+  .status-label { font-weight:600; color:var(--fg); }
+  .btn { min-height:42px; }
+  .btn:enabled:hover { filter:brightness(.95); }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 
 <div class="header">
-  <div class="brand">⚡ Job Agent</div>
+  <div class="brand">Job Agent</div>
   <div class="api-status">
     <div id="statusDot" class="dot connected"></div>
     <span id="statusText">Ready</span>
   </div>
 </div>
 
-<div class="profile-row">
-  <div class="avatar" id="profileAvatar">?</div>
-  <div>
-    <div id="profileName">Profile not configured</div>
-    <div id="profileEmail">Add verified details in the dashboard</div>
-  </div>
-</div>
+<button class="pending-alert" id="pendingAlert" type="button">
+  <strong><span id="pendingCount">0</span> applications need your answers</strong>
+  <small>Open your Pending inbox ↗</small>
+</button>
 
 <div class="platform-row">
-  <span style="color:var(--muted);">Active page:</span>
+  <span style="color:var(--muted);">Active page</span>
   <span id="activePlatform">Detecting...</span>
 </div>
 
 <div class="status-box">
-  <div style="font-size:10px;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:5px;">Auto-Pilot Status</div>
-  <div id="apStatus">Idle</div>
-</div>
-
-<div class="stats-mini">
-  <div class="stat-mini"><div class="n" id="statApplied" style="color:var(--success);">0</div><div class="l">Applied</div></div>
-  <div class="stat-mini"><div class="n" id="statPending" style="color:var(--warning);">0</div><div class="l">Pending</div></div>
-  <div class="stat-mini"><div class="n" id="statSkipped" style="color:var(--muted);">0</div><div class="l">Skipped</div></div>
-</div>
-
-<div class="pending-alert" id="pendingAlert">
-  ⏸️ <span id="pendingCount">0</span> job(s) need your answers — open Dashboard
+  <div class="status-label">Auto-Pilot status</div>
+  <div id="apStatus" role="status">Idle</div>
 </div>
 
 <div class="captcha-alert" id="captchaAlert" style="display:none; background:rgba(245,158,11,.15); border:1px solid #f59e0b; border-radius:8px; padding:10px 12px; margin-bottom:10px; font-size:12px; color:#f59e0b; line-height:1.4;">
@@ -93,16 +97,43 @@
   Indeed requires human verification. Please complete the CAPTCHA in your tab, then click below to submit and continue.
 </div>
 
-<button class="btn btn-green mb8" id="btnStart">🚀 Start Auto-Pilot on This Page</button>
-<button class="btn btn-red mb8" id="btnStop" style="display:none;">🛑 Stop Auto-Pilot</button>
+<button class="btn btn-green mb8" id="btnStart">Start Auto-Pilot</button>
+<div id="workableLinksSection" hidden>
+  <label for="workableLinks">Workable application links</label>
+  <textarea id="workableLinks" rows="3" placeholder="Paste apply.workable.com links, one per line" style="display:block;width:100%;box-sizing:border-box;margin:5px 0 9px;background:var(--card);color:inherit;border:1px solid var(--border);border-radius:6px;padding:6px;"></textarea>
+</div>
+<button class="btn btn-ghost mb8" id="btnSkipWorkable" hidden>Skip Workable job</button>
+<button class="btn btn-red mb8" id="btnStop" style="display:none;">Stop Auto-Pilot</button>
 
 <div class="btn-row">
-  <button class="btn btn-ghost" id="btnDashboard">📊 Dashboard</button>
-  <button class="btn btn-ghost" id="btnAutofill">🪄 Autofill</button>
+  <button class="btn btn-ghost" id="btnDashboard">Dashboard</button>
+  <button class="btn btn-ghost" id="btnAutofill">Autofill</button>
+</div>
+
+<button class="btn btn-ghost mb8" id="btnFillCurrentForm" type="button">Fill this form</button>
+<label for="formAssistFrame" id="formAssistFrameLabel" hidden>Form location</label>
+<select id="formAssistFrame" hidden style="width:100%;margin-bottom:8px"></select>
+<p id="formAssistStatus" role="status" hidden></p>
+<button class="btn btn-ghost mb8" id="btnCaptureContact" type="button">Add selected email to CRM</button>
+<p id="captureContactStatus" role="status" hidden></p>
+
+<div class="stats-mini">
+  <div class="stat-mini"><div class="n" id="statApplied" style="color:var(--success);">0</div><div class="l">Applied</div></div>
+  <div class="stat-mini"><div class="n" id="statPending" style="color:var(--warning);">0</div><div class="l">Pending</div></div>
+  <div class="stat-mini"><div class="n" id="statSkipped" style="color:var(--muted);">0</div><div class="l">Skipped</div></div>
+</div>
+
+<div class="profile-row">
+  <div class="avatar" id="profileAvatar">?</div>
+  <div>
+    <div id="profileName">Profile not configured</div>
+    <div id="profileEmail">Add verified details in the dashboard</div>
+    <small id="chromeAccountLabel">Local Chrome history</small>
+  </div>
 </div>
 
 <div class="footer">
-  v2.3.0 • Background Worker Architecture •
+  v2.4.11
   <a href="http://localhost:3000" target="_blank">Open App ↗</a>
 </div>
 
