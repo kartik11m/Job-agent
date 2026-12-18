@@ -8,10 +8,11 @@ A **Manifest V3** Chrome extension that connects your browser directly to the lo
 
 | Platform | Job Detection | Form Autofill | Match Score |
 |---|---|---|---|
-| Greenhouse.io | ✅ | ✅ | ✅ |
+| Greenhouse and MyGreenhouse search | 🧪 (board, direct job page, `/jobs/{company}/{id}` results, and MyGreenhouse detail overlays) | 🧪 (verified profile fields; required file uploads or unanswered custom questions go to Pending) | ✅ |
 | Lever.co | ✅ | ✅ | ✅ |
 | LinkedIn Jobs | ✅ (read-only) | ⚠️ Manual-only badge | ✅ |
 | Workday | ✅ | ✅ | ✅ |
+| Wellfound | ✅ (current search results) | ✅ (Wellfound applications) | ⚠️ |
 
 > **LinkedIn Policy**: The extension will never autofill LinkedIn forms. It shows a "Manual Only" badge in accordance with LinkedIn's Terms of Service.
 
