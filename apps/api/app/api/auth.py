@@ -134,11 +134,14 @@ async def refresh_token(body: RefreshRequest, db: AsyncSession = Depends(get_db)
     access_token, expires_in = AuthService.create_access_token(matched_user.id, matched_user.email)
     raw_refresh, refresh_hash = AuthService.create_refresh_token(matched_user.id)
 
-    await db.execute(
+    rotated = await db.scalar(
         update(User)
-        .where(User.id == matched_user.id)
+        .where(User.id == matched_user.id, User.refresh_token_hash == matched_user.refresh_token_hash)
         .values(refresh_token_hash=refresh_hash)
+        .returning(User.id)
     )
+    if rotated is None:
+        raise HTTPException(status_code=401, detail="Refresh token has already been used.")
     await db.commit()
 
     return TokenResponse(
