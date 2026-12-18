@@ -33,6 +33,8 @@ class JobListingResponse(BaseModel):
     id: UUID
     source_id: UUID
     source_name: str | None = None
+    supports_autofill: bool = False
+    matched_resume_skills: list[str] = Field(default_factory=list)
     canonical_url: str
     title: str
     company_name: str
