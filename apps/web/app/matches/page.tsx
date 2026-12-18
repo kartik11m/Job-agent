@@ -1,20 +1,20 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import { api, BatchMatchResponse, MatchResult } from "@/lib/api";
 
 // ─── Score colour helpers ─────────────────────────────────────────────────────
 function scoreColor(score: number): string {
-  if (score >= 75) return "#22c55e"; // green-500
-  if (score >= 60) return "#f59e0b"; // amber-500
-  return "#ef4444"; // red-500
+  if (score >= 75) return "#236344"; // green-500
+  if (score >= 60) return "#835300"; // amber-500
+  return "#a3343a"; // red-500
 }
 
 function eligibilityBadge(status: string) {
   const map: Record<string, { label: string; color: string; bg: string }> = {
-    eligible: { label: "Eligible ✓", color: "#22c55e", bg: "rgba(34,197,94,0.12)" },
-    review: { label: "Review ⚠", color: "#f59e0b", bg: "rgba(245,158,11,0.12)" },
-    ineligible: { label: "Ineligible ✗", color: "#ef4444", bg: "rgba(239,68,68,0.12)" },
+    eligible: { label: "Eligible ✓", color: "#236344", bg: "rgba(34,197,94,0.12)" },
+    review: { label: "Review ⚠", color: "#835300", bg: "rgba(245,158,11,0.12)" },
+    ineligible: { label: "Ineligible ✗", color: "#a3343a", bg: "rgba(239,68,68,0.12)" },
   };
   const s = map[status] ?? map["review"];
   return (
@@ -36,43 +36,11 @@ function eligibilityBadge(status: string) {
   );
 }
 
-// ─── Score gauge (circular SVG) ───────────────────────────────────────────────
-function ScoreGauge({ score }: { score: number }) {
-  const r = 32;
-  const circ = 2 * Math.PI * r;
-  const fill = (score / 100) * circ;
-  const color = scoreColor(score);
-  return (
-    <div style={{ position: "relative", width: 80, height: 80, flexShrink: 0 }}>
-      <svg width={80} height={80} style={{ transform: "rotate(-90deg)" }}>
-        <circle cx={40} cy={40} r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={8} />
-        <circle
-          cx={40}
-          cy={40}
-          r={r}
-          fill="none"
-          stroke={color}
-          strokeWidth={8}
-          strokeDasharray={`${fill} ${circ}`}
-          strokeLinecap="round"
-          style={{ transition: "stroke-dasharray 0.6s ease" }}
-        />
-      </svg>
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          flexDirection: "column",
-        }}
-      >
-        <span style={{ fontSize: "1.15rem", fontWeight: 800, color }}>{score}</span>
-        <span style={{ fontSize: "0.6rem", color: "var(--muted)", marginTop: -2 }}>/ 100</span>
-      </div>
-    </div>
-  );
+function MatchScore({ score }: { score: number }) {
+  return <div className="match-score" aria-label={`Fit score ${score} out of 100`}>
+    <strong style={{ color: scoreColor(score) }}>{score}</strong>
+    <span>Fit score</span>
+  </div>;
 }
 
 // ─── Score breakdown bar ──────────────────────────────────────────────────────
@@ -85,7 +53,7 @@ function ScoreBar({ label, value }: { label: string; value?: number }) {
         <span>{label}</span>
         <span style={{ color, fontWeight: 700 }}>{value}</span>
       </div>
-      <div style={{ height: 4, background: "rgba(255,255,255,0.07)", borderRadius: 4, overflow: "hidden" }}>
+      <div style={{ height: 4, background: "#dce6ef", borderRadius: 4, overflow: "hidden" }}>
         <div style={{ width: `${value}%`, height: "100%", background: color, transition: "width 0.5s ease", borderRadius: 4 }} />
       </div>
     </div>
@@ -132,7 +100,7 @@ function AnswerModal({ jobId, onClose }: { jobId: string; onClose: () => void })
     >
       <div
         style={{
-          background: "var(--surface)",
+          background: "var(--card)",
           border: "1px solid var(--border)",
           borderRadius: 16,
           padding: "1.5rem",
@@ -159,13 +127,13 @@ function AnswerModal({ jobId, onClose }: { jobId: string; onClose: () => void })
             border: "1px solid var(--border)",
             borderRadius: 8,
             padding: "0.65rem",
-            color: "var(--text)",
+            color: "var(--foreground)",
             fontSize: "0.875rem",
             resize: "vertical",
             boxSizing: "border-box",
           }}
         />
-        {error && <p style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "0.5rem" }}>{error}</p>}
+        {error && <p style={{ color: "#a3343a", fontSize: "0.8rem", marginTop: "0.5rem" }}>{error}</p>}
         {answer && (
           <div
             style={{
@@ -186,10 +154,10 @@ function AnswerModal({ jobId, onClose }: { jobId: string; onClose: () => void })
           </div>
         )}
         <div style={{ display: "flex", gap: "0.75rem", marginTop: "1rem" }}>
-          <button className="btn-primary" onClick={ask} disabled={loading || !question.trim()} style={{ flex: 1 }}>
+          <button className="btn btn-primary" onClick={ask} disabled={loading || !question.trim()} style={{ flex: 1 }}>
             {loading ? "Generating…" : "Generate Answer"}
           </button>
-          <button className="btn-secondary" onClick={onClose}>
+          <button className="btn btn-secondary" onClick={onClose}>
             Close
           </button>
         </div>
@@ -239,7 +207,7 @@ function InterviewPrepModal({
     >
       <div
         style={{
-          background: "var(--surface)",
+          background: "var(--card)",
           border: "1px solid var(--border)",
           borderRadius: 16,
           padding: "1.5rem",
@@ -264,11 +232,11 @@ function InterviewPrepModal({
         </div>
 
         <p style={{ fontSize: "0.85rem", color: "var(--muted)", marginBottom: "1rem" }}>
-          Target role: <strong style={{ color: "var(--text)" }}>{jobTitle}</strong> at <strong style={{ color: "var(--primary)" }}>{companyName}</strong>
+          Target role: <strong style={{ color: "var(--foreground)" }}>{jobTitle}</strong> at <strong style={{ color: "var(--primary)" }}>{companyName}</strong>
         </p>
 
         {loading && <div style={{ textAlign: "center", padding: "2rem", color: "var(--muted)" }}>Analyzing requirements & tailoring questions…</div>}
-        {error && <div style={{ color: "#ef4444", fontSize: "0.85rem" }}>⚠ {error}</div>}
+        {error && <div style={{ color: "#a3343a", fontSize: "0.85rem" }}>{error}</div>}
 
         {data && (
           <div>
@@ -290,7 +258,7 @@ function InterviewPrepModal({
                 <div
                   key={idx}
                   style={{
-                    background: "rgba(255,255,255,0.03)",
+                    background: "#f2f6fa",
                     border: "1px solid var(--border)",
                     borderRadius: 8,
                     padding: "0.85rem",
@@ -313,7 +281,7 @@ function InterviewPrepModal({
                         STAR Talking Points:
                       </div>
                       {q.suggested_star_talking_points.map((tp: string, i: number) => (
-                        <div key={i} style={{ fontSize: "0.75rem", color: "#cbd5e1", marginTop: 2 }}>
+                        <div key={i} style={{ fontSize: "0.75rem", color: "var(--foreground)", marginTop: 2 }}>
                           • {tp}
                         </div>
                       ))}
@@ -336,6 +304,22 @@ function InterviewPrepModal({
 // ─── Single match card ────────────────────────────────────────────────────────
 function MatchCard({ match }: { match: MatchResult }) {
   const [expanded, setExpanded] = useState(false);
+  const [tracking, setTracking] = useState(false);
+  const [tracked, setTracked] = useState(false);
+  const [trackError, setTrackError] = useState("");
+
+  async function trackApplication() {
+    setTracking(true);
+    setTrackError("");
+    try {
+      await api.prepareApplication(match.job_id);
+      setTracked(true);
+    } catch (error) {
+      setTrackError(error instanceof Error ? error.message : "Could not track this job. Try again.");
+    } finally {
+      setTracking(false);
+    }
+  }
   const [showAnswerModal, setShowAnswerModal] = useState(false);
   const [showInterviewModal, setShowInterviewModal] = useState(false);
 
@@ -352,22 +336,14 @@ function MatchCard({ match }: { match: MatchResult }) {
           onClose={() => setShowInterviewModal(false)}
         />
       )}
-      <div
-        style={{
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 14,
-          padding: "1.25rem",
-          transition: "border-color 0.2s",
-        }}
-      >
+      <article className="match-card">
         {/* Header row */}
         <div style={{ display: "flex", gap: "1rem", alignItems: "flex-start" }}>
-          <ScoreGauge score={match.overall_score} />
+          <MatchScore score={match.overall_score} />
 
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem", marginBottom: 4 }}>
-              <span style={{ fontWeight: 700, fontSize: "1rem" }}>{match.job_title}</span>
+              <h3>{match.job_title}</h3>
               {eligibilityBadge(match.eligibility_status)}
             </div>
             <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: 6 }}>
@@ -379,12 +355,12 @@ function MatchCard({ match }: { match: MatchResult }) {
             {/* Skill tags */}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
               {match.matched_skills.slice(0, 6).map((s) => (
-                <span key={s} style={{ fontSize: "0.7rem", background: "rgba(34,197,94,0.15)", color: "#22c55e", border: "1px solid rgba(34,197,94,0.3)", padding: "1px 7px", borderRadius: "999px" }}>
+                <span key={s} style={{ fontSize: "0.7rem", background: "rgba(34,197,94,0.15)", color: "#236344", border: "1px solid rgba(34,197,94,0.3)", padding: "1px 7px", borderRadius: "999px" }}>
                   ✓ {s}
                 </span>
               ))}
               {match.missing_skills.slice(0, 4).map((s) => (
-                <span key={s} style={{ fontSize: "0.7rem", background: "rgba(239,68,68,0.12)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.25)", padding: "1px 7px", borderRadius: "999px" }}>
+                <span key={s} style={{ fontSize: "0.7rem", background: "rgba(239,68,68,0.12)", color: "#a3343a", border: "1px solid rgba(239,68,68,0.25)", padding: "1px 7px", borderRadius: "999px" }}>
                   ✗ {s}
                 </span>
               ))}
@@ -404,7 +380,7 @@ function MatchCard({ match }: { match: MatchResult }) {
             fontSize: "0.82rem",
             color: "var(--muted)",
             lineHeight: 1.55,
-            background: "rgba(255,255,255,0.03)",
+            background: "#f2f6fa",
             borderRadius: 8,
             padding: "0.6rem 0.75rem",
             borderLeft: `3px solid ${scoreColor(match.overall_score)}40`,
@@ -432,256 +408,229 @@ function MatchCard({ match }: { match: MatchResult }) {
 
         {/* Ineligibility reasons */}
         {match.ineligibility_reasons.length > 0 && expanded && (
-          <div style={{ marginTop: "0.75rem", fontSize: "0.78rem", color: "#ef4444" }}>
+          <div style={{ marginTop: "0.75rem", fontSize: "0.78rem", color: "#a3343a" }}>
             {match.ineligibility_reasons.map((r) => (
               <div key={r}>⚠ {r}</div>
             ))}
           </div>
         )}
 
-        {/* Action row */}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.9rem", alignItems: "center" }}>
-          <button
-            className="btn-primary"
-            style={{ fontSize: "0.8rem", padding: "6px 14px" }}
-            onClick={async () => {
-              try {
-                await api.prepareApplication(match.job_id);
-                alert("Application prepared! You can review answers and track status in Applications.");
-              } catch (e: any) {
-                alert(e.message || "Failed to prepare application");
-              }
-            }}
-          >
-            📝 Prepare Application
-          </button>
+        <div className="match-card-actions">
           <a
             href={match.canonical_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn-secondary"
-            style={{ fontSize: "0.8rem", padding: "6px 14px", textDecoration: "none" }}
+            className="btn btn-primary"
+            style={{ textDecoration: "none" }}
           >
-            Apply Directly ↗
+            Open listing ↗
           </a>
+          {tracked ? <a href="/applications#tracker">Tracked · Open applications</a> :
+            <button className="btn btn-secondary" disabled={tracking} onClick={trackApplication}>
+              {tracking ? "Tracking…" : "Track application"}
+            </button>}
           <button
-            className="btn-secondary"
+            className="btn btn-secondary"
             style={{ fontSize: "0.8rem", padding: "6px 14px" }}
             onClick={() => setShowAnswerModal(true)}
           >
             🤖 Answer Question
           </button>
           <button
-            className="btn-secondary"
+            className="btn btn-secondary"
             style={{ fontSize: "0.8rem", padding: "6px 14px", color: "var(--primary)" }}
             onClick={() => setShowInterviewModal(true)}
           >
             🎯 Interview Prep
           </button>
           <button
-            className="btn-secondary"
+            className="btn btn-secondary"
             style={{ fontSize: "0.8rem", padding: "6px 14px" }}
+            aria-expanded={expanded}
             onClick={() => setExpanded((p) => !p)}
           >
             {expanded ? "Hide Breakdown" : "Score Breakdown"}
           </button>
         </div>
-      </div>
+        {trackError && <p role="alert" className="match-error">{trackError}</p>}
+      </article>
     </>
   );
 }
 
-// ─── Summary stats bar ────────────────────────────────────────────────────────
-function StatsBar({ data }: { data: BatchMatchResponse }) {
-  const avg =
-    data.top_matches.length > 0
-      ? Math.round(data.top_matches.reduce((a, m) => a + m.overall_score, 0) / data.top_matches.length)
-      : 0;
-  const ineligible = data.total_jobs_evaluated - data.eligible_jobs;
-
-  const stats = [
-    { label: "Jobs Evaluated", value: data.total_jobs_evaluated, color: "var(--primary)" },
-    { label: "Eligible", value: data.eligible_jobs, color: "#22c55e" },
-    { label: "Need Review", value: data.top_matches.filter(m => m.eligibility_status === "review").length, color: "#f59e0b" },
-    { label: "Ineligible", value: ineligible, color: "#ef4444" },
-    { label: "Avg Score", value: avg, color: scoreColor(avg) },
-    { label: "AI Provider", value: data.provider_used, color: "var(--muted)" },
-  ];
-
+function StatsBar({ data, filter, onFilter }: {
+  data: BatchMatchResponse;
+  filter: string;
+  onFilter: (filter: string) => void;
+}) {
+  const statuses = [
+    ["all", "All evaluated"],
+    ["eligible", "Eligible"],
+    ["review", "Needs review"],
+    ["ineligible", "Ineligible"],
+  ] as const;
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginBottom: "1.5rem" }}>
-      {stats.map((s) => (
-        <div
-          key={s.label}
-          style={{
-            background: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 10,
-            padding: "0.6rem 1rem",
-            flex: "1 1 120px",
-            textAlign: "center",
-          }}
-        >
-          <div style={{ fontSize: "1.3rem", fontWeight: 800, color: s.color }}>{s.value}</div>
-          <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>{s.label}</div>
-        </div>
+    <div className="match-summary" role="group" aria-label="Filter by eligibility">
+      {statuses.map(([status, label]) => (
+        <button key={status} type="button" aria-pressed={filter === status} onClick={() => onFilter(status)}>
+          <strong>{status === "all" ? data.top_matches.length :
+            data.top_matches.filter(match => match.eligibility_status === status).length}</strong>
+          <span>{label}</span>
+        </button>
       ))}
     </div>
   );
 }
 
-// ─── Main page ────────────────────────────────────────────────────────────────
 export default function MatchesPage() {
   const [data, setData] = useState<BatchMatchResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [limit, setLimit] = useState(50);
-  const [filter, setFilter] = useState<"all" | "eligible" | "review" | "ineligible">("all");
+  const [limit, setLimit] = useState(20);
+  const [filter, setFilter] = useState("all");
   const [minScore, setMinScore] = useState(0);
+  const [query, setQuery] = useState("");
 
-  const runMatching = useCallback(async () => {
+  const run = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState("");
+  useEffect(() => () => run.current?.abort(), []);
+
+  const runMatching = async () => {
+    if (run.current) return;
+    const controller = new AbortController();
+    run.current = controller;
     setLoading(true);
     setError("");
+    setData(null);
+    setProgress("Loading recent listings…");
     try {
-      const res = await api.runBatchMatch(limit);
-      setData(res);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Matching failed");
+      const ids = await api.listRecentMatchJobIds(limit,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
+      const matches: MatchResult[] = [];
+      let completed = 0;
+      let failed = 0;
+      let next = 0;
+      const publish = () => {
+        setData({
+          total_jobs_evaluated: matches.length,
+          eligible_jobs: matches.filter(match => match.eligibility_status === "eligible").length,
+          top_matches: [...matches].sort((a, b) => b.overall_score - a.overall_score),
+          provider_used: matches[0]?.model_used || "—",
+        });
+      };
+      setProgress(`Processed 0 of ${ids.length} listings`);
+      async function evaluate() {
+        while (!controller.signal.aborted && next < ids.length) {
+          const id = ids[next++];
+          try {
+            const match = await api.matchSingleJob(id,
+              AbortSignal.any([controller.signal, AbortSignal.timeout(130000)]));
+            if (controller.signal.aborted) return;
+            matches.push(match);
+          } catch {
+            if (controller.signal.aborted) return;
+            failed++;
+          }
+          completed++;
+          publish();
+          setProgress(`Processed ${completed} of ${ids.length} listings${failed ? ` · ${failed} failed` : ""}`);
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(2, ids.length) }, evaluate));
+      if (controller.signal.aborted) {
+        setProgress(`Stopped after ${completed} of ${ids.length} listings. Completed matches are shown below.`);
+      } else if (failed && !matches.length) {
+        setError("No listings could be evaluated. Check the AI provider in Settings and retry.");
+      } else if (!ids.length) {
+        publish();
+      }
+    } catch (error) {
+      if (controller.signal.aborted) setProgress("Matching stopped.");
+      else setError(error instanceof Error ? error.message : "Matching failed. Try again.");
     } finally {
+      run.current = null;
       setLoading(false);
     }
-  }, [limit]);
+  };
 
-  const filtered = data?.top_matches.filter((m) => {
-    if (filter !== "all" && m.eligibility_status !== filter) return false;
-    if (m.overall_score < minScore) return false;
-    return true;
-  }) ?? [];
+  const search = query.trim().toLowerCase();
+  const filtered = data?.top_matches.filter(match =>
+    (filter === "all" || match.eligibility_status === filter) &&
+    match.overall_score >= minScore &&
+    `${match.job_title} ${match.company_name} ${match.matched_skills.join(" ")}`.toLowerCase().includes(search)
+  ) ?? [];
 
   return (
-    <main style={{ maxWidth: 900, margin: "0 auto", padding: "2rem 1rem" }}>
-      {/* Page header */}
-      <div style={{ marginBottom: "1.5rem" }}>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: 800, margin: 0 }}>AI Job Matches</h1>
-        <p style={{ color: "var(--muted)", marginTop: 4, fontSize: "0.9rem" }}>
-          Your profile is compared against discovered jobs using semantic embeddings and skill analysis.
-        </p>
-      </div>
+    <div className="dashboard-surface matches-surface">
+    <div className="page-container matches-workspace">
+      <header className="matches-header">
+        <h1>AI Job Matches</h1>
+        <p>Compare recent listings against your profile and primary résumé.</p>
+      </header>
 
-      {/* Controls */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.75rem",
-          alignItems: "center",
-          marginBottom: "1.5rem",
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: 12,
-          padding: "1rem",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <label style={{ fontSize: "0.8rem", color: "var(--muted)" }}>Max jobs:</label>
-          <select
-            value={limit}
-            onChange={(e) => setLimit(Number(e.target.value))}
-            style={{ background: "rgba(255,255,255,0.07)", border: "1px solid var(--border)", color: "var(--text)", borderRadius: 6, padding: "4px 8px", fontSize: "0.85rem" }}
-          >
-            {[20, 50, 100, 200].map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
+      <div className="matches-layout">
+      <aside className="matches-sidebar">
+      <section className="glass-card match-run" aria-label="Matching controls">
+        <div>
+          <h2>Matching setup</h2>
+          {progress && <p role="status">{progress}</p>}
         </div>
+        <form className="match-controls" onSubmit={event => { event.preventDefault(); void runMatching(); }}>
+          <label>Listings to evaluate
+            <select value={limit} disabled={loading} onChange={event => setLimit(Number(event.target.value))}>
+              {[20, 50, 100, 200].map(count => <option key={count}>{count}</option>)}
+            </select>
+          </label>
+          <button className="btn btn-primary" disabled={loading}>{loading ? "Evaluating…" : "Run AI Matching"}</button>
+          {loading && <button type="button" className="btn btn-secondary" onClick={() => run.current?.abort()}>Stop</button>}
+        </form>
+      </section>
+      <nav className="matches-resources" aria-label="Related pages">
+        <a href="/resumes">Manage résumés</a>
+        <a href="/jobs">Browse jobs</a>
+      </nav>
+      </aside>
+      <div className="matches-content">
+      {error && <p role="alert" className="match-error">{error}</p>}
+      {loading && !data && <section className="glass-card match-empty">
+        <h2>Finding matches</h2>
+        <p>Results will appear here as listings finish.</p>
+      </section>}
 
-        <button
-          className="btn-primary"
-          onClick={runMatching}
-          disabled={loading}
-          style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
-        >
-          {loading ? (
-            <>
-              <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid currentColor", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.6s linear infinite" }} />
-              Running AI Matching…
-            </>
-          ) : "▶ Run AI Matching"}
-        </button>
-
-        {data && (
-          <>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <label style={{ fontSize: "0.8rem", color: "var(--muted)" }}>Filter:</label>
-              <select
-                value={filter}
-                onChange={(e) => setFilter(e.target.value as typeof filter)}
-                style={{ background: "rgba(255,255,255,0.07)", border: "1px solid var(--border)", color: "var(--text)", borderRadius: 6, padding: "4px 8px", fontSize: "0.85rem" }}
-              >
-                <option value="all">All</option>
-                <option value="eligible">Eligible</option>
-                <option value="review">Review</option>
-                <option value="ineligible">Ineligible</option>
-              </select>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <label style={{ fontSize: "0.8rem", color: "var(--muted)" }}>Min score:</label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={minScore}
-                onChange={(e) => setMinScore(Number(e.target.value))}
-                style={{ width: 56, background: "rgba(255,255,255,0.07)", border: "1px solid var(--border)", color: "var(--text)", borderRadius: 6, padding: "4px 8px", fontSize: "0.85rem" }}
-              />
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* Error */}
-      {error && (
-        <div style={{ background: "rgba(239,68,68,0.1)", border: "1px solid #ef4444", borderRadius: 10, padding: "0.75rem 1rem", marginBottom: "1rem", color: "#ef4444", fontSize: "0.85rem" }}>
-          ⚠ {error}
-        </div>
+      {!data && !loading && !error && (
+        <section className="glass-card match-empty">
+          <h2>Your shortlist</h2>
+          <p>Run matching to see which jobs fit your skills and which requirements need a closer look.</p>
+        </section>
       )}
 
-      {/* Empty / idle state */}
-      {!data && !loading && (
-        <div style={{ textAlign: "center", padding: "4rem 1rem", color: "var(--muted)" }}>
-          <div style={{ fontSize: "3rem", marginBottom: "1rem" }}>🧠</div>
-          <div style={{ fontSize: "1.1rem", fontWeight: 600, marginBottom: "0.5rem" }}>No matches yet</div>
-          <div style={{ fontSize: "0.85rem" }}>
-            Click <strong>Run AI Matching</strong> to analyse discovered jobs against your profile.
-            <br />Make sure you have jobs ingested first (Find Jobs → Ingest).
-          </div>
-        </div>
-      )}
-
-      {/* Results */}
       {data && (
-        <>
-          <StatsBar data={data} />
-
-          {filtered.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "2rem", color: "var(--muted)" }}>
-              No matches for the current filter. Try adjusting the filter or minimum score.
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              {filtered.map((m) => (
-                <MatchCard key={m.job_id} match={m} />
-              ))}
-            </div>
-          )}
-
-          <div style={{ marginTop: "1.5rem", fontSize: "0.75rem", color: "var(--muted)", textAlign: "center" }}>
-            Showing {filtered.length} of {data.total_jobs_evaluated} evaluated jobs · AI provider: {data.provider_used}
+        <section aria-labelledby="match-results-heading">
+          <div className="match-results-heading">
+            <h2 id="match-results-heading">Match results</h2>
+            <span>{data.provider_used}</span>
           </div>
-        </>
+          <StatsBar data={data} filter={filter} onFilter={setFilter} />
+          <div className="match-controls match-filters">
+            <label>Search matches<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Role, company, or skill" /></label>
+            <label>Minimum score
+              <select value={minScore} onChange={event => setMinScore(Number(event.target.value))}>
+                <option value={0}>Any score</option>
+                {[60, 70, 75, 80, 90].map(score => <option key={score} value={score}>{score}+</option>)}
+              </select>
+            </label>
+            {(query || filter !== "all" || minScore > 0) && (
+              <button type="button" className="btn btn-secondary" onClick={() => { setQuery(""); setFilter("all"); setMinScore(0); }}>Clear filters</button>
+            )}
+          </div>
+          <p className="match-result-count" role="status">Showing {filtered.length} of {data.total_jobs_evaluated} evaluated jobs</p>
+          {filtered.length ? <div className="match-results">{filtered.map(match => <MatchCard key={match.job_id} match={match} />)}</div>
+            : <p>{data.total_jobs_evaluated ? "No matches meet these filters." : "No jobs were evaluated. Refresh listings in Find Jobs and try again."}</p>}
+        </section>
       )}
-
-      <style>{`
-        @keyframes spin { to { transform: rotate(360deg); } }
-      `}</style>
-    </main>
+      </div>
+      </div>
+    </div>
+    </div>
   );
 }
