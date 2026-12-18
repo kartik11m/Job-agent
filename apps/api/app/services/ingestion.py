@@ -13,6 +13,9 @@ from app.services.job_sources.base import (
     NormalizedJob,
 )
 from app.services.job_sources.greenhouse import GreenhouseAdapter
+from app.services.job_sources.public_boards import BOARD_FEEDS, PublicBoardAdapter
+from app.services.job_sources.remote_feeds import REMOTE_FEEDS, RemoteFeedAdapter
+from app.services.job_sources.workable import WorkableAdapter
 
 
 @dataclass
@@ -87,13 +90,20 @@ async def resolve_adapters(
             adapter = GreenhouseAdapter(board_tokens=tokens)
             adapter.name = src.name
             pairs.append((src, adapter))
-        elif src.source_type == "aggregator_arbeitnow":
+        elif src.source_type in ("aggregator_arbeitnow", "api_open_feed"):
             adapter = ArbeitnowAdapter()
             adapter.name = src.name
             pairs.append((src, adapter))
-        else:
-            tokens = src.capabilities.get("board_tokens")
-            adapter = GreenhouseAdapter(board_tokens=tokens if tokens else None)
+        elif src.source_type == "ats_workable":
+            adapter = WorkableAdapter(board_tokens=src.capabilities.get("board_tokens"))
+            adapter.name = src.name
+            pairs.append((src, adapter))
+        elif src.source_type in REMOTE_FEEDS:
+            adapter = RemoteFeedAdapter(src.source_type)
+            adapter.name = src.name
+            pairs.append((src, adapter))
+        elif src.source_type in BOARD_FEEDS:
+            adapter = PublicBoardAdapter(src.source_type, (src.capabilities or {}).get("board_tokens") or [])
             adapter.name = src.name
             pairs.append((src, adapter))
 
@@ -125,7 +135,7 @@ async def run_job_ingestion(
         total_discovered += len(discovered_jobs)
 
         for job in discovered_jobs:
-            content_hash = compute_job_hash(job.company_name, job.title, job.description)
+            content_hash = compute_job_hash(job.company_name, job.title, job.description or job.canonical_url)
 
             # Check for existing duplicate by content hash or external ID
             existing_query = select(JobListing.id).where(
@@ -135,7 +145,7 @@ async def run_job_ingestion(
                     & (JobListing.external_id == job.external_id)
                 )
             )
-            exists = (await db.execute(existing_query)).scalar_one_or_none()
+            exists = (await db.execute(existing_query.limit(1))).scalar_one_or_none()
 
             if exists:
                 total_duplicates += 1
