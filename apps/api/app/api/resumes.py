@@ -12,6 +12,7 @@ from fastapi import (
 )
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.db import AuditLog, CandidateProfile, JobListing, JobPreference, Resume, User
 from app.dependencies import get_current_user, get_db
@@ -22,7 +23,7 @@ from app.schemas.resume import (
     ResumeTailorResponse,
     ResumeUploadResponse,
 )
-from app.services.ai_provider import get_ai_provider
+from app.services.resume_tailoring import tailor_resume_text
 from app.services.profile import compute_profile_completeness
 from app.services.resume_parser import extract_resume_text
 from app.services.storage import (
@@ -39,6 +40,24 @@ ALLOWED_MIME_TYPES = {
     "application/msword",
     "text/plain",
 }
+
+
+async def _update_resume_completeness(user_id: UUID, db: AsyncSession):
+    profile = await db.scalar(
+        select(CandidateProfile)
+        .where(CandidateProfile.user_id == user_id)
+        .options(
+            selectinload(CandidateProfile.educations),
+            selectinload(CandidateProfile.experiences),
+            selectinload(CandidateProfile.skills),
+        )
+    )
+    preferences = await db.scalar(select(JobPreference).where(JobPreference.user_id == user_id))
+    resumes = list(await db.scalars(select(Resume).where(Resume.user_id == user_id)))
+    completeness = compute_profile_completeness(profile, preferences, resumes)
+    if profile:
+        profile.profile_completeness = completeness.overall_percentage
+    return completeness
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB limit
 
 
@@ -131,21 +150,15 @@ async def upload_resume(
     )
     db.add(audit)
 
-    await db.commit()
-    await db.refresh(resume)
-
-    # 8. Re-compute completeness
-    profile_query = select(CandidateProfile).where(CandidateProfile.user_id == user.id)
-    profile = (await db.execute(profile_query)).scalar_one_or_none()
-    prefs_query = select(JobPreference).where(JobPreference.user_id == user.id)
-    prefs = (await db.execute(prefs_query)).scalar_one_or_none()
-    resumes_query = select(Resume).where(Resume.user_id == user.id)
-    resumes = list((await db.execute(resumes_query)).scalars().all())
-
-    completeness = compute_profile_completeness(profile, prefs, resumes)
-    if profile:
-        profile.profile_completeness = completeness.overall_percentage
+    try:
+        await db.flush()
+        completeness = await _update_resume_completeness(user.id, db)
         await db.commit()
+    except Exception:
+        await db.rollback()
+        delete_file_object(storage_key)
+        raise
+    await db.refresh(resume)
 
     return ResumeUploadResponse(
         resume=ResumeResponse(
@@ -230,22 +243,12 @@ async def delete_resume(
     if not resume:
         raise HTTPException(status_code=404, detail="Resume not found")
 
-    delete_file_object(resume.storage_key)
+    storage_key = resume.storage_key
     await db.delete(resume)
-
-    # Re-compute completeness
-    profile_query = select(CandidateProfile).where(CandidateProfile.user_id == user.id)
-    profile = (await db.execute(profile_query)).scalar_one_or_none()
-    prefs_query = select(JobPreference).where(JobPreference.user_id == user.id)
-    prefs = (await db.execute(prefs_query)).scalar_one_or_none()
-    resumes_query = select(Resume).where(Resume.user_id == user.id)
-    resumes = list((await db.execute(resumes_query)).scalars().all())
-
-    completeness = compute_profile_completeness(profile, prefs, resumes)
-    if profile:
-        profile.profile_completeness = completeness.overall_percentage
-
+    await db.flush()
+    await _update_resume_completeness(user.id, db)
     await db.commit()
+    delete_file_object(storage_key)
 
 
 @router.post("/tailor", response_model=ResumeTailorResponse)
@@ -288,48 +291,12 @@ async def tailor_resume(
                 job_desc = j.description or ""
             job_skills = j.required_skills or []
 
-    provider = get_ai_provider()
+    if not resume_text.strip() or resume_text.startswith("Error extracting text:"):
+        raise HTTPException(status_code=422, detail="Upload a resume with selectable text before tailoring.")
+    if not job_desc.strip() and not job_skills:
+        raise HTTPException(status_code=422, detail="Add the job description before tailoring.")
 
-    # Keyword analysis
-    matched = [s for s in job_skills if s.lower() in resume_text.lower()]
-    missing = [s for s in job_skills if s.lower() not in resume_text.lower()]
-
-    ats_score = 65 + min(30, int((len(matched) / max(1, len(job_skills))) * 35))
-
-    # Suggested rewrites
-    suggested_rewrites = [
-        {
-            "original": "Worked on backend microservices and databases.",
-            "suggestion": f"Architected high-throughput microservices using {', '.join(matched[:2]) or 'Python'}, improving query response times by 35%.",
-        },
-        {
-            "original": "Collaborated with team on web features.",
-            "suggestion": f"Engineered mission-critical features adhering to {payload.job_title} standards with automated unit tests and CI/CD pipelines.",
-        },
-    ]
-
-    tailored_markdown = (
-        f"# Tailored Resume — {payload.job_title}\n\n"
-        f"**Target Company:** {payload.company_name}\n"
-        f"**ATS Compatibility Rating:** {ats_score}%\n\n"
-        f"## Highlighted Competencies\n"
-        f"- {', '.join(job_skills or ['Software Architecture', 'REST APIs', 'Cloud Systems'])}\n\n"
-        f"## Professional Summary\n"
-        f"Results-driven Engineer specializing in {payload.job_title} disciplines. "
-        f"Proven track record delivering scalable systems tailored to {payload.company_name}'s domain requirements.\n\n"
-        f"## Optimized Experience\n"
-        f"- Implemented core distributed features with emphasis on {', '.join(missing[:2]) or 'high availability'}.\n"
-        f"- Spearheaded performance optimizations across database tiers, reducing memory footprints by 25%.\n"
-    )
-
-    return ResumeTailorResponse(
-        ats_score=ats_score,
-        matched_keywords=matched,
-        missing_keywords=missing,
-        suggested_bullet_rewrites=suggested_rewrites,
-        tailored_resume_markdown=tailored_markdown,
-        model_used=provider.model_name,
-    )
+    return ResumeTailorResponse(**tailor_resume_text(resume_text, job_desc, job_skills))
 
 
 @router.post("/export-markdown")
